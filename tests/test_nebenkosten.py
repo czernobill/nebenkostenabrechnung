@@ -335,3 +335,21 @@ def test_unlesbare_dateien():
     from nebenkosten import erkennung as er
     assert er.erkenne(b"\xff\xd8 Foto")[0] is None and er.erkenne(b"%PDF-1.4 kaputt")[0] is None
     assert lies_zahl("5.741") == 5741 and lies_zahl("0.272") == 0.272 and lies_zahl("35.61") == 35.61
+
+
+def test_import_fuehrt_mehrere_blaetter_zusammen(tmp_path):
+    from datetime import datetime
+    from openpyxl import Workbook
+    from nebenkosten import zaehlerimport as zi
+    wb = Workbook()
+    alt, neu = wb.active, wb.create_sheet("Badewanne_EG")
+    alt.title = "Wohnungszähler_EG"
+    for zeile in (["x"], ["Datum"], [datetime(2024, 12, 31), 5], [datetime(2025, 12, 31), 15]):
+        alt.append(zeile)
+    for zeile in (["Datum"], [datetime(2026, 3, 31), 17], [datetime(2026, 4, 30), 17.5]):
+        neu.append(zeile)
+    wb.save(tmp_path / "z.xlsx")
+    r = zi.lies(tmp_path / "z.xlsx")["wanne_eg"]
+    assert [w for _, w in r] == [5, 15, 17, 17.5]
+    assert zi.stand_am(r, date(2026, 3, 31)) == (17, "abgelesen 31.03.2026")
+    assert zi._wie_vorjahr(r, 2026)[0] == pytest.approx(17.5 + 10 * 245 / 365, abs=0.001)

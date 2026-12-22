@@ -16,13 +16,15 @@ from .format import datum, zahl
 from .modell import Jahr, Zwischenablesung
 from .rechner import TOLERANZ_TAGE, ZAEHLER_MIETER
 
-# Zähler-ID -> (Blatt, Spalte Datum, Spalte Stand)
+# Zähler-ID -> Fundstellen (Blatt, Spalte Datum, Spalte Stand). Mehrere Blätter werden zusammengeführt, das letzte hat Vorrang.
 BLAETTER = {
-    "haupt": ("KW_Wasser_Hauptz.", 1, 2), "kw_eg": ("KW_EG", 1, 2), "kw_og": ("KW_OG", 1, 2),
-    "ww_gesamt": ("WW_ges_Keller", 1, 2), "ww_eg": ("WW_EG_Keller", 1, 2), "wc_keller": ("KW_WC_Keller", 1, 2),
-    "wc_og": ("KW_WC_OG", 1, 2), "wanne_eg": ("Wohnungszähler_EG", 1, 2), "waschbecken_eg": ("Wohnungszähler_EG", 6, 7),
-    "wago": ("StromWAGO", 1, 2), "shelly": ("ShellyWP", 1, 2),
-    "wmz_boiler": ("WMZ_boiler", 1, 2), "wmz_eg": ("WMZ_EG", 1, 2), "wmz_og": ("WMZ_OG", 1, 2),
+    "haupt": [("KW_Wasser_Hauptz.", 1, 2)], "kw_eg": [("KW_EG", 1, 2)], "kw_og": [("KW_OG", 1, 2)],
+    "ww_gesamt": [("WW_ges_Keller", 1, 2)], "ww_eg": [("WW_EG_Keller", 1, 2)], "wc_keller": [("KW_WC_Keller", 1, 2)],
+    "wc_og": [("KW_WC_OG", 1, 2)],
+    "wanne_eg": [("Wohnungszähler_EG", 1, 2), ("Badewanne_EG", 1, 2)],
+    "waschbecken_eg": [("Wohnungszähler_EG", 6, 7), ("Waschbecken_EG", 1, 2)],
+    "wago": [("StromWAGO", 1, 2)], "shelly": [("ShellyWP", 1, 2)],
+    "wmz_boiler": [("WMZ_boiler", 1, 2)], "wmz_eg": [("WMZ_EG", 1, 2)], "wmz_og": [("WMZ_OG", 1, 2)],
 }
 HAUS_KOMPLETT = ["kw_eg", "wc_keller", "kw_og", "ww_gesamt"]  # zusammen der Verbrauch beider Wohnungen
 MAX_LUECKE = 62  # Tage, über die zwischen zwei Ablesungen linear gerechnet wird
@@ -48,15 +50,18 @@ def _datum(wert) -> date | None:
 def lies(pfad: Path) -> dict[str, Reihe]:
     wb = load_workbook(pfad, data_only=True)
     reihen: dict[str, Reihe] = {}
-    for zid, (blatt, sd, sw) in BLAETTER.items():
-        if blatt not in wb.sheetnames:
-            continue
-        ws, werte = wb[blatt], {}
-        for r in range(2, min(ws.max_row, 2000) + 1):
-            d, w = _datum(ws.cell(r, sd).value), ws.cell(r, sw).value
-            if d and isinstance(w, (int, float)) and not isinstance(w, bool):
-                werte[d] = float(w)
-        reihen[zid] = sorted(werte.items())
+    for zid, quellen in BLAETTER.items():
+        werte = {}
+        for blatt, sd, sw in quellen:
+            if blatt not in wb.sheetnames:
+                continue
+            ws = wb[blatt]
+            for r in range(2, min(ws.max_row, 2000) + 1):
+                d, w = _datum(ws.cell(r, sd).value), ws.cell(r, sw).value
+                if d and isinstance(w, (int, float)) and not isinstance(w, bool):
+                    werte[d] = float(w)
+        if werte:
+            reihen[zid] = sorted(werte.items())
     return reihen
 
 
@@ -90,9 +95,13 @@ def prognose(reihe: Reihe, jahr: int) -> tuple[float, str] | None:
 
 
 def _wie_vorjahr(reihe: Reihe, jahr: int) -> tuple[float, str] | None:
-    """Nur jährlich abgelesen: derselbe Verbrauch wie im Vorjahr."""
+    """Selten abgelesen: ab der letzten Ablesung derselbe Tagesverbrauch wie im Durchschnitt des Vorjahres."""
     a, b = stand_am(reihe, date(jahr - 2, 12, 31)), stand_am(reihe, date(jahr - 1, 12, 31))
-    return (round(2 * b[0] - a[0], 3), "Prognose wie Vorjahr") if a and b and b[0] >= a[0] else None
+    if not a or not b or b[0] < a[0]:
+        return None
+    d, w = max((x for x in reihe if x[0].year == jahr), default=(date(jahr - 1, 12, 31), b[0]))
+    tage = (date(jahr, 12, 31) - d).days
+    return round(w + (b[0] - a[0]) * tage / (date(jahr, 12, 31) - date(jahr - 1, 12, 31)).days, 3), f"Prognose ab {datum(d)} mit Vorjahresverbrauch"
 
 
 def prognose_haupt(reihen: dict[str, Reihe], jahr: int) -> tuple[float, str] | None:

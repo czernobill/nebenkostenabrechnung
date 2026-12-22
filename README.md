@@ -25,7 +25,7 @@ Im Jahr:
 1. **Unterlagen einlesen:** Rechnungen und Excel-Datei auswählen, Werte prüfen, übernehmen.
 2. **Kosten, Zähler und Strom:** bei Bedarf ergänzen.
 3. **Mieter:** Bei Ein- oder Auszug das Datum ändern, nächsten Mieter hinzufügen. Die Zahl der NK-Zahlungen folgt den bewohnten Monaten.
-4. **Abrechnung erstellen:** Word, Excel und HTML landen im Ordner `Ausgabe`. Solange etwas fehlt, heißen sie `…_ENTWURF`.
+4. **Abrechnung erstellen:** Word, PDF, Excel und HTML landen im Ordner `Ausgabe`. Solange etwas fehlt, heißen sie `…_ENTWURF`.
 
 **Es gibt kein automatisches Speichern.** Eingaben bleiben erhalten, solange das schwarze Fenster offen ist. Dauerhaft wird ein Jahr erst mit „Speichern“ (gelb, solange etwas offen ist). Nur Belegdateien werden sofort in den Ordner kopiert.
 
@@ -78,7 +78,7 @@ Diese Dateien enthalten Namen, Adressen, Unterschriften oder Belege und sind per
 | `nebenkosten/modell.py` | Datenmodell |
 | `nebenkosten/rechner.py` | Rechenkern, ohne Oberfläche |
 | `nebenkosten/speicher.py` | Speichern, neues Jahr, Belegablage |
-| `nebenkosten/export_word.py`, `export_excel.py`, `dashboard.py` | Ausgaben |
+| `nebenkosten/export_word.py`, `export_pdf.py`, `export_excel.py`, `dashboard.py` | Ausgaben. Die PDF entsteht aus der Word-Datei mit Microsoft Word oder LibreOffice |
 | `nebenkosten/vorlagen/abrechnung_neutral.docx` | Word-Vorlage mit Platzhaltern wie `{{SUMME}}`, in Word änderbar. Eine eigene Fassung als `abrechnung.docx` hat Vorrang |
 | `nebenkosten/oberflaeche.py` | Browser-Oberfläche |
 | `nebenkosten/erkennung.py` | Auslesen der PDF-Rechnungen |

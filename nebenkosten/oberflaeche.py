@@ -11,7 +11,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from fastapi.responses import HTMLResponse
-from nicegui import app, ui
+from nicegui import app, ui, run
 
 from . import ausgabe, dashboard, erkennung, zaehlerimport, vorgaben
 from .format import datum, euro, lies_zahl, zahl
@@ -686,7 +686,7 @@ class Seite:
 
     def erstellen(self):
         j = self.j
-        self.titel("Abrechnung erstellen", "Erzeugt die Word-Abrechnung je Mieter, die Excel-Datei mit Formeln und das Dashboard als HTML-Datei im Ordner „Ausgabe“.")
+        self.titel("Abrechnung erstellen", "Erzeugt die Abrechnung je Mieter als Word-Datei und PDF, die Excel-Datei mit Formeln und das Dashboard als HTML-Datei im Ordner „Ausgabe“.")
 
         status = ui.column().classes("nk-liste")
 
@@ -710,20 +710,25 @@ class Seite:
             self.datumsfeld("Datum im Brief", j, "erstellt_am", leer_ok=True)
             ui.label("leer = heute").classes("text-sm text-gray-600 dark:text-gray-400")
 
-            def los():
+            async def los():
+                knopf.props("loading")
                 try:
-                    dateien = ausgabe.erzeuge(ablage, j)
+                    dateien = await run.io_bound(ausgabe.erzeuge, ablage, j)
                 except PermissionError as f:
-                    ui.notify(f"{Path(f.filename).name} ist noch in Word oder Excel geöffnet. Bitte schließen und noch einmal versuchen.", type="negative", timeout=8000)
+                    ui.notify(f"{Path(f.filename).name if f.filename else 'Eine Datei'} ist noch in einem anderen Programm geöffnet. Bitte schließen und noch einmal versuchen.", type="negative", timeout=8000)
                     return
+                finally:
+                    knopf.props(remove="loading")
                 ergebnis.clear()
                 with ergebnis:
                     for p in dateien:
                         with ui.row().classes("items-center"):
                             ui.label(p.name)
                             ui.button("Öffnen", on_click=lambda p=p: _oeffne(p)).props("flat dense")
+                    if not any(p.suffix == ".pdf" for p in dateien) and self.e.mieter:
+                        ui.label("Die PDF konnte nicht erstellt werden. Dafür muss Microsoft Word oder LibreOffice auf diesem PC installiert sein.").style("color:var(--warn)")
                 ui.notify("Die Dateien liegen im Ordner „Ausgabe“.", type="positive")
-            ui.button("Dateien erstellen", on_click=los)
+            knopf = ui.button("Dateien erstellen", on_click=los)
             ui.button("Ausgabeordner öffnen", on_click=lambda: _oeffne(ablage.ordner(j.jahr) / "Ausgabe")).props("outline")
         ergebnis = ui.column().classes("gap-1 mt-2")
 

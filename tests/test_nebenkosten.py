@@ -186,7 +186,7 @@ def test_ablage_belege_und_ausgabe(tmp_path, j25):
     (tmp_path / "2026" / "MVV" / "von Hand.pdf").rename(tmp_path / "2026" / "05_Strom" / "von Hand.pdf")
     assert a.belege_abgleichen(j) == 0 and j.belege[-1].ordner == "05_Strom"
     dateien = ausgabe.erzeuge(a, a.laden(2025))
-    assert [d.suffix for d in dateien] == [".docx", ".xlsx", ".html"]
+    assert [d.suffix for d in dateien if d.suffix != ".pdf"] == [".docx", ".xlsx", ".html"]
     d = docx.Document(str(dateien[0]))
     from nebenkosten.format import zahl as z
     assert "{{" not in d.element.xml and z(berechne(a.laden(2025)).summe_mieter) in d.element.xml
@@ -449,3 +449,18 @@ def test_import_meldet_widersprueche(tmp_path):
     p = {}
     zi.lies(tmp_path / "z.xlsx", p)
     assert list(p) == ["wanne_eg"] and len(p["wanne_eg"]) == 2
+
+
+def test_pdf_aus_word(tmp_path, j25, monkeypatch):
+    from nebenkosten import export_pdf, export_word
+    e = berechne(j25)
+    brief = export_word.schreibe(j25, e, e.mieter[0], tmp_path / "Brief Müller.docx")
+    if export_pdf._word_da() or export_pdf._libreoffice():
+        from pypdf import PdfReader
+        pdf = export_pdf.schreibe(brief)
+        assert pdf.name == "Brief Müller.pdf" and zahl(e.summe_mieter) in "".join(s.extract_text() for s in PdfReader(pdf).pages)
+    # Ohne Word und LibreOffice bleibt keine veraltete PDF liegen
+    monkeypatch.setattr(export_pdf, "_word_da", lambda: False)
+    monkeypatch.setattr(export_pdf, "_libreoffice", lambda: None)
+    (tmp_path / "Brief Müller.pdf").write_bytes(b"alt")
+    assert export_pdf.schreibe(brief) is None and not (tmp_path / "Brief Müller.pdf").exists()

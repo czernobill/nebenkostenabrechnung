@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import dashboard, export_excel, export_word
+from . import dashboard, export_excel, export_pdf, export_word
 from .modell import Jahr
 from .rechner import berechne
 from .speicher import Ablage, sauberer_name
@@ -21,7 +21,9 @@ def erzeuge(ablage: Ablage, j: Jahr) -> list[Path]:
         while nachname in namen:
             nachname, n = f"{stamm}{n}", n + 1
         namen.add(nachname)
-        dateien.append(export_word.schreibe(j, e, me, ordner / f"{j.jahr}_Nebenkostenabrechnung_{nachname}{zusatz}.docx", j.erstellt_am))
+        brief = export_word.schreibe(j, e, me, ordner / f"{j.jahr}_Nebenkostenabrechnung_{nachname}{zusatz}.docx", j.erstellt_am)
+        pdf = export_pdf.schreibe(brief)
+        dateien += [brief, pdf] if pdf else [brief]
     dateien.append(export_excel.schreibe(j, e, ordner / f"{j.jahr}_Rechenweg{zusatz}.xlsx"))
     dateien.append(dashboard.schreibe(j, e, ordner / f"{j.jahr}_Dashboard{zusatz}.html", vorjahr))
     return dateien

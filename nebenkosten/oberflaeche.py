@@ -47,6 +47,7 @@ def dashboard_seite(jahr: int) -> HTMLResponse:
 class Seite:
     def __init__(self, jahr: int):
         self.j = ablage.laden(jahr)
+        ablage.belege_abgleichen(self.j)
         self.e = berechne(self.j)
         self.live: list = []  # (Element, Funktion): nach jeder Änderung erneuern, solange das Element existiert
 
@@ -546,6 +547,9 @@ class Seite:
             zeigen()
 
         def alte():
+            if ablage.belege_abgleichen(j):
+                self.geaendert()
+                self.belege.refresh()
             for b in j.belege:
                 pfad = ablage.beleg_pfad(j, b)
                 if b.ordner != "alt" and pfad.exists():

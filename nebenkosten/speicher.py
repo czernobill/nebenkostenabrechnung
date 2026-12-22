@@ -7,7 +7,7 @@ import shutil
 from datetime import date
 from pathlib import Path
 
-from .modell import ORDNER, Beleg, Jahr, Regeln
+from .modell import ORDNER, ORDNER_BEI_BEDARF, Beleg, Jahr, Regeln
 from .rechner import berechne, endstand
 
 WURZEL = Path(__file__).resolve().parent.parent
@@ -87,6 +87,20 @@ class Ablage:
         j.belege.append(b)
         self.speichern(j)
         return b
+
+    def belege_abgleichen(self, j: Jahr) -> int:
+        """Dateien erfassen, die von Hand in die Belegordner kopiert wurden. Gibt ihre Anzahl zurück."""
+        bekannt = {(b.ordner, b.datei) for b in j.belege}
+        neu = 0
+        for ordner in [*ORDNER, *ORDNER_BEI_BEDARF]:
+            pfad = self.ordner(j.jahr) / ordner
+            for f in sorted(pfad.iterdir()) if pfad.is_dir() else []:
+                if f.is_file() and (ordner, f.name) not in bekannt and not f.name.startswith(("~$", ".")) and f.name.lower() not in ("desktop.ini", "thumbs.db"):
+                    j.belege.append(Beleg(datei=f.name, ordner=ordner, original=f.name, hinzugefuegt=date.today()))
+                    neu += 1
+        if neu:
+            self.speichern(j)
+        return neu
 
     def beleg_verschieben(self, j: Jahr, b: Beleg, ordner: str) -> None:
         """Belege werden nie gelöscht, höchstens nach „alt“ verschoben."""

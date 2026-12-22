@@ -132,6 +132,10 @@ def test_ablage_belege_und_ausgabe(tmp_path):
     assert (b1.datei, b2.datei) == ("Bescheid.pdf", "Bescheid_2.pdf")
     a.beleg_verschieben(j, b1, "alt")
     assert (tmp_path / "2026" / "alt" / "Bescheid.pdf").read_bytes() == b"1"
+    (tmp_path / "2026" / "MVV" / "von Hand.pdf").write_bytes(b"3")
+    (tmp_path / "2026" / "MVV" / "Thumbs.db").write_bytes(b"4")
+    assert a.belege_abgleichen(j) == 1 and a.belege_abgleichen(j) == 0
+    assert a.laden(2026).belege[-1].datei == "von Hand.pdf"
     dateien = ausgabe.erzeuge(a, a.laden(2025))
     assert [d.suffix for d in dateien] == [".docx", ".xlsx", ".html"]
     d = docx.Document(str(dateien[0]))

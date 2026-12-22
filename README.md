@@ -21,7 +21,7 @@ Jede Eingabe wird sofort gespeichert.
 
 ## Rechnungen auslesen
 
-Unter „Unterlagen einlesen“ PDF-Rechnungen auswählen. Die Software zeigt jeden Wert neben dem bisherigen, prüft Summen, Zeitraum und Jahr und übernimmt nur, was angehakt ist. Die Belege landen mit Rechnungsnummer und Datum im passenden Ordner, ersetzte Rechnungen in `alt`.
+Unter „Unterlagen einlesen“ PDF-Rechnungen auswählen. Die Software zeigt jeden Wert neben dem bisherigen, prüft Summen, Zeitraum und Jahr und übernimmt nur, was angehakt ist. Die Belege landen mit Rechnungsnummer und Datum im passenden Ordner, ersetzte Rechnungen in `alt`. Dateien, die du selbst in einen Belegordner kopierst, findet die Software beim Laden der Seite.
 
 Erkannt werden MVV Energie / Stadt Mannheim, Naturwerke, Mecklenburgische (Gebäude) und die Grundsteuer im DKB-Kontoauszug. Weitere Absender: eine Funktion in `erkennung.py`. Scans und Fotos werden noch nicht gelesen.
 

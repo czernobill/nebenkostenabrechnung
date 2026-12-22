@@ -33,10 +33,15 @@ class Objekt(Basis):
     telefon: str = ""
     email: str = ""
     gruss: str = ""
-    allein: bool = False  # True: Brief in Ich-Form, nur mit einer Unterschrift
     gesamtflaeche: float = 0
     wohnflaeche: float = 0
     personen_vermieter: float = 0
+
+    @model_validator(mode="before")
+    @classmethod
+    def _alte_felder(cls, daten):
+        """Ältere Dateien enthalten die frühere Option „allein“."""
+        return {k: v for k, v in daten.items() if k != "allein"} if isinstance(daten, dict) else daten
 
 
 class Mieter(Basis):

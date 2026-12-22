@@ -84,15 +84,23 @@ def test_jahre_getrennt_speichern_und_laden(tmp_path, j25):
     assert j.kosten[0].vorjahr is None and j.kosten[0].betrag is None
 
 
-@nur_eigene
-def test_absenderwechsel_im_folgejahr(j25, j26, tmp_path):
+def test_brief_in_ich_form_mit_hoechstens_einer_unterschrift(j25, tmp_path):
     from nebenkosten import export_word
-    for j, allein in ((j25, False), (j26, True)):
-        e = berechne(j)
-        d = docx.Document(str(export_word.schreibe(j, e, e.mieter[0], tmp_path / "x.docx")))
+    for betrag, satz in ((200, "Ich überweise Dir"), (1, "Bitte überweise mir")):
+        j25.mieter[0].vorauszahlung_monat = betrag
+        e = berechne(j25)
+        d = docx.Document(str(export_word.schreibe(j25, e, e.mieter[0], tmp_path / "x.docx")))
         text = d.element.xml
-        assert ("Ich überweise" in text) == allein and ("bei mir" in text) == allein
-        assert sum("image" in r.reltype for r in d.part.rels.values()) == (1 if allein else 2)
+        assert satz in text and "bei mir" in text and "bei uns" not in text and "{{" not in text
+        assert sum("image" in r.reltype for r in d.part.rels.values()) <= 1
+
+
+def test_alte_dateien_mit_option_allein_bleiben_lesbar(j25):
+    import json
+    roh = json.loads(j25.model_dump_json())
+    roh["objekt"]["allein"], roh["objekt_folgejahr"] = True, {"allein": True, "gruss": "M"}
+    j = Jahr.model_validate(roh)
+    assert leeres_jahr(2026, j).objekt.gruss == "M"
 
 
 def test_vollstaendiges_jahr_ist_kein_entwurf(j26):

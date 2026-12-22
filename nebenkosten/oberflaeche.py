@@ -465,15 +465,11 @@ class Seite:
         with ui.row().classes("items-center gap-3"):
             self.zahlfeld("Gesamtwohnfläche", o, "gesamtflaeche", einheit="m²")
             self.zahlfeld("Fläche Mietwohnung", o, "wohnflaeche", einheit="m²")
-            self.zahlfeld("Eure Personenzahl", o, "personen_vermieter", stellen=1)
+            self.zahlfeld("Personen in deinem Haushalt", o, "personen_vermieter", stellen=1)
         with ui.row().classes("items-center gap-3"):
             for name, feld in [("Vermieter", "vermieter"), ("Straße", "strasse"), ("PLZ und Ort", "plz_ort"), ("Ort im Briefkopf", "ort"), ("Telefon", "telefon"), ("E-Mail", "email"), ("Grußzeile", "gruss")]:
                 self.textfeld(name, o, feld)
 
-            def allein(ev):
-                o.allein = ev.value
-                self.geaendert()
-            ui.checkbox("Brief in Ich-Form, nur mit einer Unterschrift", value=o.allein, on_change=allein)
 
     @ui.refreshable_method
     def belege(self):
@@ -712,11 +708,31 @@ class Seite:
         ergebnis = ui.column().classes("gap-1 mt-2")
 
 
-def ergebnisleiste(s: Seite, details) -> None:
+def ergebnisleiste(s: Seite, tabs, namen: list[str]) -> None:
     """Immer sichtbare Leiste unten: Rückerstattung (grün) oder Nachforderung (rot) je Mieter."""
     with ui.footer().classes("p-0 gap-0 justify-end").style("background:var(--tief);color:var(--text)") as fuss:
+        with ui.row().classes("items-center gap-3 px-6 py-3 mr-auto no-wrap"):
+            zurueck_knopf = ui.button("Zurück", icon="chevron_left", on_click=lambda: gehe(-1)).props("outline")
+            weiter_knopf = ui.button(on_click=lambda: gehe(1)).props("icon-right=chevron_right")
+
+        def gehe(schritt: int):
+            ziel = namen.index(tabs.value) + schritt
+            if 0 <= ziel < len(namen):
+                tabs.set_value(namen[ziel])
+                ui.run_javascript("window.scrollTo(0, 0)")
+
+        def beschrifte():
+            i = namen.index(tabs.value) if tabs.value in namen else 0
+            zurueck_knopf.set_visibility(i > 0)
+            weiter_knopf.set_visibility(i < len(namen) - 1)
+            if i < len(namen) - 1:
+                weiter_knopf.set_text(f"Weiter: {namen[i + 1]}")
+        tabs.on_value_change(beschrifte)
+        beschrifte()
+
         @ui.refreshable
         def leiste():
+            details = lambda: tabs.set_value("Übersicht")
             e = s.e
             # Die Allgemeinstrom-Pauschale allein ergibt noch kein sinnvolles Ergebnis
             eingelesen = e.kosten.get("heizung") or any(k.betrag for k in s.j.kosten)
@@ -871,8 +887,9 @@ def hauptseite(jahr: int | None = None, reiter: str = "Übersicht", fertig: int 
     s.gehe_zu = tabs.set_value
     if fertig is not None:
         ui.notify(f"{fertig} Werte übernommen, die Belege sind abgelegt.", type="positive")
-    ergebnisleiste(s, lambda: tabs.set_value("Übersicht"))
     start = reiter if reiter in [n for n, _, _ in alle] else "Übersicht"
+    tabs.set_value(start)
+    ergebnisleiste(s, tabs, [n for n, _, _ in alle])
     with ui.tab_panels(tabs, value=start, animated=False, keep_alive=True).classes("w-full"):
         for name, inhalt, _ in alle:
             with ui.tab_panel(name).classes("p-0"):

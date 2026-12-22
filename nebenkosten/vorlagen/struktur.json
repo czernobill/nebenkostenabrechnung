@@ -11,8 +11,7 @@
     "gruss": "",
     "gesamtflaeche": 0,
     "wohnflaeche": 0,
-    "personen_vermieter": 0,
-    "allein": false
+    "personen_vermieter": 0
   },
   "mieter": [],
   "kosten": [

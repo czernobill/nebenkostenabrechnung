@@ -308,7 +308,7 @@ def berechne(j: Jahr) -> Ergebnis:
     pt_mieter = sum(((bis - von).days + 1) * m.personen for m, von, bis in gueltig)
     pt = o.personen_vermieter * T + pt_mieter + (leer if r.leerstand_als_person else 0)
     if leer and gueltig:
-        hin.append(Hinweis("info", f"{leer} Tage Leerstand: Diese Kosten tragt ihr als Vermieter.", "mieter"))
+        hin.append(Hinweis("info", f"{leer} Tage Leerstand: Diese Kosten trägst du als Vermieter.", "mieter"))
     hin.extend(_kurze_luecken(j.jahr, belegt, gueltig, nr))
     if not gueltig:
         hin.append(Hinweis("fehlt", "Es ist kein Mieter für dieses Jahr eingetragen.", "mieter"))
@@ -552,9 +552,9 @@ REGEL_TEXT = {
     "gutschriften_abziehen": ("Strom-Gutschriften von den Heizkosten abziehen",
                               "An: Die Netzentgelt-Pauschale (§ 14a EnWG) zählt ganz zur Heizung, der Bonus mit dem kWh-Anteil der Heizung."),
     "allgemeinwasser_voll": ("Allgemeinwasser vollständig auf beide Wohnungen verteilen",
-                             "Aus: wie in der Excel 2025, ein kleiner Rest bleibt bei euch. An: Der Rest wird voll nach Verbrauch verteilt."),
+                             "Aus: wie in der Excel 2025, ein kleiner Rest bleibt bei dir. An: Der Rest wird voll nach Verbrauch verteilt."),
     "leerstand_als_person": ("Leerstand als eine Person zählen",
-                             "An: Bei leerer Wohnung tragt ihr den Personenanteil. Betrifft nur Jahre mit Leerstand."),
+                             "An: Bei leerer Wohnung trägst du den Personenanteil. Betrifft nur Jahre mit Leerstand."),
     "prozente_runden": ("Prozentwerte zwischendurch runden",
                         "So hat die Excel 2025 gerechnet. Nur zum Nachrechnen der verschickten Abrechnung."),
 }

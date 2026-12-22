@@ -25,18 +25,6 @@ def _fuelle(element, werte: dict[str, str]) -> None:
             t.text = PLATZHALTER.sub(lambda m: werte.get(m.group(1), m.group(0)), t.text)
 
 
-def _entferne_zweite_unterschrift(d) -> None:
-    """Das erste Bild der Vorlage samt Bilddatei entfernen, wenn es zwei Unterschriften gibt."""
-    bilder = [b for b in d.element.body.iter(qn("w:drawing")) if next(b.iter(qn("a:blip")), None) is not None]
-    if len(bilder) < 2:
-        return
-    bild = bilder[0]
-    rid = next(bild.iter(qn("a:blip"))).get(qn("r:embed"))
-    absatz = bild.getparent().getparent()
-    absatz.getparent().remove(absatz)
-    d.part.rels.pop(rid)
-
-
 def _ganz(x: float) -> str:
     return zahl(x, 1, False).replace(".", "")
 
@@ -57,16 +45,13 @@ def schreibe(j: Jahr, e: Ergebnis, me: MieterErgebnis, ziel: Path, stand: date |
         "SALDO_ART": "Rückzahlung" if guthaben else "Nachzahlung",
         "SALDO_VZ": f"- {betrag}" if me.saldo > 0 else betrag,
         "SALDO_TEXT": "Zu erstattender Betrag" if guthaben else "Nachzuzahlender Betrag",
-        "MIR_UNS": "mir" if o.allein else "uns",
-        "ZAHLTEXT": ("Ich überweise" if o.allein else "Wir überweisen") + " Dir das Geld auf das hinterlegte Konto." if guthaben
-        else f"Bitte überweise {'mir' if o.allein else 'uns'} den Betrag auf das Dir bekannte Konto.",
+        "ZAHLTEXT": "Ich überweise Dir das Geld auf das hinterlegte Konto." if guthaben
+        else "Bitte überweise mir den Betrag auf das Dir bekannte Konto.",
         "TAGE": str(me.tage), "TAGE_JAHR": str(e.tage), "FLAECHE": zahl(o.wohnflaeche, 2, False),
         "FLAECHE_GES": zahl(o.gesamtflaeche, 2, False), "PERS": _ganz(m.personen),
         "PERS_GES": _ganz(m.personen + o.personen_vermieter), "PT": _ganz(me.personentage), "PT_GES": _ganz(e.personentage),
     }
     d = docx.Document(str(VORLAGE if VORLAGE.exists() else VORLAGE_NEUTRAL))
-    if o.allein:
-        _entferne_zweite_unterschrift(d)
     kosten = next(t for t in d.tables if "{{K_NAME}}" in "".join(c.text for r in t.rows for c in r.cells))
     muster = next(r._tr for r in kosten.rows if "{{K_NAME}}" in r.cells[0].text)
     for p in me.posten:

@@ -67,7 +67,7 @@ ul.hinweise li.fehlt{background:var(--fehlt-bg);box-shadow:inset 4px 0 0 var(--f
 <path class="dach" d="M6 90 L135 10 L264 90 Z"/><rect class="wand" x="22" y="90" width="226" height="90"/><rect class="wand" x="22" y="180" width="226" height="92"/><rect class="wand" x="22" y="272" width="226" height="56"/>
 {% for x in (38, 78) %}<rect class="glas" x="{{ x }}" y="112" width="28" height="42"/><path d="M{{ x + 14 }} 112v42" stroke="var(--text2)"/><rect class="licht" x="{{ x }}" y="204" width="28" height="42"/><path d="M{{ x + 14 }} 204v42" stroke="var(--text2)"/>{% endfor %}
 <line class="erde" x1="0" x2="270" y1="272" y2="272"/>
-<text x="126" y="130">OG/DG</text><text class="k" x="126" y="149">{{ (j.objekt.gesamtflaeche - j.objekt.wohnflaeche)|zahl(1, False) }} m², ihr</text>
+<text x="126" y="130">OG/DG</text><text class="k" x="126" y="149">{{ (j.objekt.gesamtflaeche - j.objekt.wohnflaeche)|zahl(1, False) }} m², Vermieter</text>
 <text x="126" y="222">EG</text><text class="k" x="126" y="241">{{ j.objekt.wohnflaeche|zahl(1, False) }} m², vermietet</text><text x="38" y="305">Allgemein</text></svg>
 <div class="etagen"><div class="etage titelzeile">{% for s in haus %}<div>{{ s.name }}</div>{% endfor %}</div>
 {% for i, farbe in ((0, "og"), (1, "eg"), (2, "allg")) %}<div class="etage">{% for s in haus %}<div>{% if s.zellen[i] %}<b>{{ s.zellen[i].wert }}</b><small>{{ s.zellen[i].p|prozent(0) }}</small><div class="mass"><i style="width:{{ '%.2f'|format(s.zellen[i].p * 100) }}%;background:var(--{{ farbe }})"></i></div>{% endif %}</div>{% endfor %}</div>{% endfor %}</div></div></section>

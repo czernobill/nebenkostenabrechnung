@@ -2,17 +2,16 @@
   "jahr": 2025,
   "bemerkung": "Erfundene Beispieldaten",
   "objekt": {
-    "vermieter": "Max und Erika Mustermann",
+    "vermieter": "Max Mustermann",
     "strasse": "Musterstraße 1",
     "plz_ort": "12345 Musterstadt",
     "ort": "Musterstadt",
     "telefon": "01234/567890",
     "email": "mustermann@example.com",
-    "gruss": "Max & Erika",
+    "gruss": "Max",
     "gesamtflaeche": 180,
     "wohnflaeche": 60,
-    "personen_vermieter": 2,
-    "allein": false
+    "personen_vermieter": 2
   },
   "mieter": [
     {

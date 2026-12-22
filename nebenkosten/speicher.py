@@ -188,7 +188,8 @@ def leeres_jahr(jahr: int, quelle: Jahr | None = None) -> Jahr:
     spaeter = jahr > q.jahr
     if spaeter:
         for feld, wert in q.objekt_folgejahr.items():
-            setattr(neu.objekt, feld, wert)
+            if feld in type(neu.objekt).model_fields:
+                setattr(neu.objekt, feld, wert)
         # Die Sonderregel zum Nachrechnen von 2025 gilt nicht für spätere Jahre
         neu.regeln.prozente_runden = Regeln().prozente_runden
     elif jahr == q.jahr:

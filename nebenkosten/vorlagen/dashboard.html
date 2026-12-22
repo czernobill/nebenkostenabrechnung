@@ -60,7 +60,7 @@ ul.hinweise li.fehlt{background:var(--fehlt-bg);box-shadow:inset 4px 0 0 var(--f
 </section>
 
 <section><h2>{% if hinweise|rejectattr("stufe", "equalto", "info")|list %}Das ist noch zu tun{% else %}Hinweise{% endif %}</h2>
-<ul class="hinweise">{% for h in hinweise %}<li class="{{ h.stufe }}"><span class="zeichen" title="{{ {'fehlt':'Fehlt','warnung':'Prüfen','info':'Info'}[h.stufe] }}">{{ {"fehlt":"!","warnung":"?","info":"i"}[h.stufe] }}</span><span>{{ h.text }}</span>{% if h.link %}<a href="{{ h.link }}" target="_top">{{ h.reiter }} öffnen</a>{% elif h.reiter %}<span class="leise">{{ h.reiter }}</span>{% endif %}</li>{% endfor %}</ul></section>
+<ul class="hinweise">{% for h in hinweise %}<li class="{{ h.stufe }}"><span class="zeichen" title="{{ {'fehlt':'Fehlt','warnung':'Prüfen','info':'Info'}[h.stufe] }}">{{ {"fehlt":"!","warnung":"?","info":"i"}[h.stufe] }}</span><span>{{ h.text }}</span>{% if h.link %}<a href="{{ h.link }}" target="_top" onclick="parent.nkUngespeichert=false">{{ h.reiter }} öffnen</a>{% elif h.reiter %}<span class="leise">{{ h.reiter }}</span>{% endif %}</li>{% endfor %}</ul></section>
 
 <section><h2>Verbrauch im Haus</h2>
 <div class="haus"><svg viewBox="0 0 270 330" role="img" aria-label="Querschnitt des Hauses: Dach, OG und DG, vermietetes EG, Keller">

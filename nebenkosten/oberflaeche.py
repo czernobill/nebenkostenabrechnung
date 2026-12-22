@@ -1,6 +1,7 @@
-"""Lokale Browser-Oberfläche (NiceGUI). Jede Eingabe wird sofort gespeichert."""
+"""Lokale Browser-Oberfläche (NiceGUI). Gespeichert wird nur über den Knopf „Speichern“."""
 from __future__ import annotations
 
+import json
 import os
 import socket
 import subprocess
@@ -16,9 +17,10 @@ from . import ausgabe, dashboard, erkennung, zaehlerimport
 from .format import datum, euro, lies_zahl, zahl
 from .modell import ORDNER, ORDNER_BEI_BEDARF, SCHLUESSEL_TEXT, Jahr, Kostenart, Mieter, Zwischenablesung
 from .rechner import REGEL_TEXT, ZAEHLER_MIETER, fortschritt, Vergleich, berechne, bewohnte_monate, endstand, regelvergleich, sichtbare_regeln
-from .speicher import Ablage, Konflikt
+from .speicher import Ablage, Konflikt, Werkbank, leeres_jahr
 
 ablage: Ablage
+werkbank: Werkbank
 CSS = Path(__file__).parent / "vorlagen" / "oberflaeche.css"
 SCHLUESSEL = {"flaeche": "Wohnfläche", "personen": "Personen", "wasser": "Wasserverbrauch"}
 BELEGORDNER = {o: o for o in [*ORDNER, *ORDNER_BEI_BEDARF]}
@@ -26,6 +28,11 @@ BELEGORDNER = {o: o for o in [*ORDNER, *ORDNER_BEI_BEDARF]}
 
 def _vorjahr(jahr: int) -> Jahr | None:
     return ablage.laden(jahr - 1) if jahr - 1 in ablage.jahre() else None
+
+
+def gehe_zu_seite(url: str) -> None:
+    """Innerhalb der Software wechseln. Offene Änderungen bleiben dabei erhalten, deshalb ohne Rückfrage des Browsers."""
+    ui.run_javascript(f"window.nkUngespeichert = false; window.location.href = {json.dumps(url)}")
 
 
 def _oeffne(pfad: Path) -> None:
@@ -38,27 +45,20 @@ def _oeffne(pfad: Path) -> None:
 
 @app.get("/dashboard/{jahr}")
 def dashboard_seite(jahr: int) -> HTMLResponse:
-    if jahr not in ablage.jahre():
+    if jahr not in werkbank.jahre():
         return HTMLResponse("Dieses Jahr gibt es nicht.", status_code=404)
-    j = ablage.laden(jahr)
+    j = werkbank.oeffnen(jahr)
     return HTMLResponse(dashboard.html(j, berechne(j), _vorjahr(jahr), eingebettet=True))
 
 
 class Seite:
     def __init__(self, jahr: int):
-        self.j = ablage.laden(jahr)
-        ablage.belege_abgleichen(self.j)
-        ablage.vorjahr_eintragen(self.j)
+        self.j = werkbank.oeffnen(jahr)
         self.e = berechne(self.j)
         self.live: list = []  # (Element, Funktion): nach jeder Änderung erneuern, solange das Element existiert
 
     # ------------------------------------------------------------- Hilfsmittel
     def geaendert(self) -> None:
-        try:
-            ablage.speichern(self.j)
-        except Konflikt as f:
-            self.neu_laden(f)
-            return
         self.e = berechne(self.j)
         self.live = [(el, f) for el, f in self.live if not el.is_deleted]
         for el, f in list(self.live):
@@ -113,10 +113,6 @@ class Seite:
             marke.set_visibility(bool(stufen))
             marke.classes(remove="nur-warnung", add="" if "fehlt" in stufen else "nur-warnung")
         self.folge(marke, zeigen)
-
-    def neu_laden(self, grund: Exception) -> None:
-        ui.notify(f"{grund} Die Seite wird neu geladen, bitte die letzte Eingabe wiederholen.", type="warning")
-        ui.timer(2.5, lambda: ui.navigate.to(f"/?jahr={self.j.jahr}"), once=True)
 
     def zahlfeld(self, label, objekt, feld, *, stellen=2, einheit="", leer_ok=False, breite="w-40", danach=None, platzhalter="", minimum=0, nullen_leer=False):
         """Eingabefeld für deutsche Zahlen (1.234,56). Übernimmt beim Verlassen des Felds."""
@@ -375,7 +371,7 @@ class Seite:
                 zaehlerimport.uebernehmen(self.j, plan)
                 self.geaendert()
                 d.close()
-                ui.navigate.to(f"/?jahr={self.j.jahr}&reiter=Zähler und Strom")
+                gehe_zu_seite(f"/?jahr={self.j.jahr}&reiter=Zähler und Strom")
             with ui.row():
                 ui.button("Übernehmen", on_click=ja)
                 ui.button("Abbrechen", on_click=d.close).props("flat")
@@ -480,11 +476,7 @@ class Seite:
             ziel = ui.select(BELEGORDNER, value=ORDNER[0], label="Ordner").props("dense outlined").classes("w-56")
 
             async def hoch(ev):
-                try:
-                    b = ablage.beleg_ablegen(j, ev.file.name, await ev.file.read(), ziel.value)
-                except Konflikt as f:
-                    self.neu_laden(f)
-                    return
+                b = ablage.beleg_ablegen(j, ev.file.name, await ev.file.read(), ziel.value)
                 dok, _ = erkennung.erkenne(ablage.beleg_pfad(j, b).read_bytes())
                 if dok:
                     erkennung.beschrifte(b, dok, j.jahr)
@@ -518,11 +510,7 @@ class Seite:
                 ui.button("Öffnen", on_click=lambda b=b: _oeffne(ablage.beleg_pfad(j, b))).props("flat dense")
 
                 def verschieben(ev, b=b):
-                    try:
-                        ablage.beleg_verschieben(j, b, ev.value)
-                    except Konflikt as f:
-                        self.neu_laden(f)
-                        return
+                    ablage.beleg_verschieben(j, b, ev.value)
                     self.geaendert()
                     liste.refresh()
                 ui.select(BELEGORDNER, value=b.ordner, label="Verschieben nach", on_change=verschieben).props("dense outlined").classes("w-52")
@@ -599,23 +587,19 @@ class Seite:
 
                 def ja():
                     gewaehlt = [v for box, v in haken if box.value]
-                    try:
-                        for x in erkannt:
-                            meine = [v for v in liste if v.dokument is x["dok"]]
-                            if not meine:
-                                continue  # gehört zu einem anderen Jahr
-                            ordner = x["dok"].ordner if any(v.auswaehlen for v in meine) else "alt"
-                            if x["beleg"] is None:
-                                x["beleg"] = ablage.beleg_ablegen(j, x["name"], x["inhalt"], ordner)
-                            elif ordner == "alt":
-                                ablage.beleg_verschieben(j, x["beleg"], ordner)
-                            erkennung.beschrifte(x["beleg"], x["dok"], j.jahr)
-                        erkennung.uebernehmen(j, gewaehlt)
-                    except Konflikt as f:
-                        self.neu_laden(f)
-                        return
+                    for x in erkannt:
+                        meine = [v for v in liste if v.dokument is x["dok"]]
+                        if not meine:
+                            continue  # gehört zu einem anderen Jahr
+                        ordner = x["dok"].ordner if any(v.auswaehlen for v in meine) else "alt"
+                        if x["beleg"] is None:
+                            x["beleg"] = ablage.beleg_ablegen(j, x["name"], x["inhalt"], ordner)
+                        elif ordner == "alt":
+                            ablage.beleg_verschieben(j, x["beleg"], ordner)
+                        erkennung.beschrifte(x["beleg"], x["dok"], j.jahr)
+                    erkennung.uebernehmen(j, gewaehlt)
                     self.geaendert()
-                    ui.navigate.to(f"/?jahr={j.jahr}&reiter=Unterlagen einlesen&fertig={len(gewaehlt)}")
+                    gehe_zu_seite(f"/?jahr={j.jahr}&reiter=Unterlagen einlesen&fertig={len(gewaehlt)}")
                 ui.button("Ausgewählte Werte übernehmen und Belege ablegen", on_click=ja)
 
         with ui.column().classes("nk-block"):
@@ -762,33 +746,15 @@ def _seite_einrichten() -> None:
     ui.add_css(CSS.read_text(encoding="utf-8"))
 
 
-def _stand_name(pfad: Path) -> str:
-    """2026_2026-12-22_22-10-05_vor Neubeginn -> 22.12.2026, 22:10 (vor Neubeginn)"""
-    teile = pfad.stem.split("_", 3)
-    try:
-        zeit = datetime.strptime("_".join(teile[1:3]), "%Y-%m-%d_%H-%M-%S")
-    except ValueError:
-        return pfad.stem
-    return f"{zeit:%d.%m.%Y, %H:%M}" + (f" ({teile[3]})" if len(teile) > 3 else "")
-
-
 def startseite() -> None:
     """Beim Öffnen ist kein Jahr geladen."""
     _seite_einrichten()
     with ui.header().classes("nk-kopf").style("padding-bottom:12px!important"):
         ui.label("Nebenkostenabrechnung").classes("nk-marke")
-    jahre = ablage.jahre()
+    jahre = werkbank.jahre()
 
     def oeffnen(jahr, reiter="Übersicht"):
-        ui.navigate.to(f"/?jahr={jahr}&reiter={reiter}")
-
-    def laden(inhalt: str):
-        try:
-            j = ablage.stand_laden(inhalt)
-        except ValueError:
-            ui.notify("Das ist keine gespeicherte Nebenkostenabrechnung.", type="negative")
-            return
-        oeffnen(j.jahr)
+        gehe_zu_seite(f"/?jahr={jahr}&reiter={reiter}")
 
     with ui.column().classes("nk-inhalt gap-4 pt-2"):
         ui.label("Jahr hinzufügen").classes("nk-titel")
@@ -803,80 +769,146 @@ def startseite() -> None:
                 if not (text.isdigit() and 2000 <= int(text) <= 2100):
                     ui.notify("Bitte ein Jahr zwischen 2000 und 2100 eingeben.", type="negative")
                     return
-                try:
-                    ablage.jahr_anlegen(int(text), ablage.quelle_fuer(int(text)) if mit.value else None)
-                except FileExistsError:
-                    ui.notify(f"{text} gibt es schon. Du kannst es unten laden oder neu beginnen.", type="warning")
+                jahr = int(text)
+                if jahr in jahre:
+                    ui.notify(f"{jahr} gibt es schon. Du findest es unten in der Liste.", type="warning")
                     return
-                oeffnen(text, "Unterlagen einlesen")
+                quelle = min(jahre, key=lambda y: (abs(y - jahr), y > jahr)) if mit.value and jahre else None
+                werkbank.einlegen(leeres_jahr(jahr, werkbank.oeffnen(quelle) if quelle else None))
+                oeffnen(jahr, "Unterlagen einlesen")
             ui.button("Hinzufügen", on_click=dazu)
             ui.label("Beträge, Strompreise und Zählerstände bleiben leer, bis du Rechnungen und Excel-Datei einliest.").classes("text-sm w-full")
 
-        ui.label("Gespeicherte Jahre").classes("nk-titel")
+        ui.label("Jahre").classes("nk-titel")
         if not jahre:
-            ui.label("Noch keine Jahre gespeichert.")
+            ui.label("Noch keine Jahre vorhanden.")
         for jahr in reversed(jahre):
-            with ui.row().classes("items-center gap-4 nk-block"):
-                ui.label(str(jahr)).classes("nk-titel w-16")
-                try:
-                    j = ablage.laden(jahr)
-                    e = berechne(j)
-                except Exception as f:  # beschädigte Datei darf die anderen Jahre nicht sperren
-                    ui.label(f"Die Datei lässt sich nicht lesen ({type(f).__name__}). Unten kannst du einen früheren Stand laden.").classes("grow")
-                    j = None
-                if j:
-                    zuletzt = datetime.fromtimestamp((ablage.ordner(jahr) / "abrechnung.json").stat().st_mtime)
-                    a, b = (sum(x) for x in zip(*fortschritt(j).values()))
-                    with ui.column().classes("gap-0 grow"):
-                        ui.label(", ".join(m.mieter.name for m in e.mieter) or "Kein Mieter eingetragen")
-                        ui.label(f"{a} von {b} Angaben vorhanden, zuletzt geändert am {zuletzt:%d.%m.%Y um %H:%M}").classes("text-sm")
-                    ui.button("Laden", on_click=lambda y=jahr: oeffnen(y))
-                staende = ablage.staende(jahr)
-                if staende:
-                    wahl = ui.select({str(p): _stand_name(p) for p in staende}, label="Früheren Stand laden",
-                                     on_change=lambda ev: laden(Path(ev.value).read_text(encoding="utf-8")))
-                    wahl.props("dense outlined").classes("w-64")
-                if j:
-                    with ui.dialog() as frage, ui.card():
-                        ui.label(f"{jahr} leeren und neu beginnen?").classes("text-lg font-medium")
-                        ui.label("Beträge, Strompreise und Zählerstände werden gelöscht. Der jetzige Stand wird vorher gespeichert und lässt sich wieder laden. Belege, Haus und Mieter bleiben.").classes("max-w-md")
-                        with ui.row():
-                            ui.button("Neu beginnen", on_click=lambda y=jahr: (ablage.neu_beginnen(y), oeffnen(y, "Unterlagen einlesen")))
-                            ui.button("Abbrechen", on_click=frage.close).props("flat")
-                    ui.button("Neu beginnen", on_click=frage.open).props("flat")
+            _jahreszeile(jahr, oeffnen)
 
         ui.label("Datei laden").classes("nk-titel")
         with ui.row().classes("items-center gap-4 nk-block"):
             async def datei(ev):
                 try:
-                    laden((await ev.file.read()).decode("utf-8"))
-                except UnicodeDecodeError:
+                    j = Jahr.model_validate_json((await ev.file.read()).decode("utf-8"))
+                except ValueError:
                     ui.notify("Das ist keine gespeicherte Nebenkostenabrechnung.", type="negative")
+                    return
+                if werkbank.ungespeichert(j.jahr):
+                    ui.notify(f"{j.jahr} hat ungespeicherte Änderungen. Bitte zuerst speichern oder verwerfen.", type="warning")
+                    return
+                werkbank.einlegen(j)
+                oeffnen(j.jahr)
             ui.upload(label="Gespeichertes Jahr auswählen (.json)", auto_upload=True, on_upload=datei).props('flat bordered accept=".json"').classes("w-96")
-            ui.label("Zum Beispiel von einem anderen PC oder aus einer Sicherung. Gibt es das Jahr schon, wird der jetzige Stand vorher gespeichert.").classes("text-sm max-w-md")
+            ui.label("Zum Beispiel von einem anderen PC oder aus einer Sicherung. Das geladene Jahr ersetzt ein vorhandenes erst, wenn du es speicherst.").classes("text-sm max-w-md")
+
+
+def _jahreszeile(jahr: int, oeffnen) -> None:
+    offen = werkbank.ungespeichert(jahr)
+    datei = ablage.ordner(jahr) / "abrechnung.json"
+    with ui.row().classes("items-center gap-4 nk-block"):
+        ui.label(str(jahr)).classes("nk-titel w-16")
+        try:
+            j = werkbank.oeffnen(jahr)
+            a, b = (sum(x) for x in zip(*fortschritt(j).values()))
+            mieter, stand = ", ".join(m.name for m in j.mieter) or "Kein Mieter eingetragen", f"{a} von {b} Angaben vorhanden"
+        except Exception as f:  # beschädigte Datei darf die anderen Jahre nicht sperren
+            j, mieter, stand = None, "Die Datei lässt sich nicht lesen", type(f).__name__
+        gespeichert = f"gespeichert am {datetime.fromtimestamp(datei.stat().st_mtime):%d.%m.%Y um %H:%M}" if datei.exists() else "noch nie gespeichert"
+        with ui.column().classes("gap-0 grow"):
+            ui.label(mieter)
+            ui.label(f"{stand}, {gespeichert}").classes("text-sm")
+            if offen:
+                ui.label("Ungespeicherte Änderungen").classes("text-sm font-bold").style("color:var(--warn)")
+
+        def nochmal(meldung: str):
+            ui.notify(meldung)
+            ui.timer(0.8, lambda: gehe_zu_seite("/"), once=True)
+
+        def frage(titel: str, text: str, knopf: str, tun, farbe="primary"):
+            with ui.dialog() as d, ui.card():
+                ui.label(titel).classes("text-lg font-medium")
+                ui.label(text).classes("max-w-md")
+                with ui.row():
+                    ui.button(knopf, on_click=lambda: (d.close(), tun())).props(f"color={farbe}")
+                    ui.button("Abbrechen", on_click=d.close).props("flat")
+            return d.open
+
+        def leeren():
+            werkbank.einlegen(leeres_jahr(jahr, j))
+            oeffnen(jahr, "Unterlagen einlesen")
+
+        def verwerfen():
+            werkbank.verwerfen(jahr)
+            nochmal(f"Änderungen an {jahr} verworfen.")
+
+        def loeschen():
+            try:
+                werkbank.loeschen(jahr)
+            except OSError:
+                ui.notify("Löschen nicht möglich. Ist noch eine Datei oder der Ordner geöffnet?", type="negative")
+                return
+            nochmal(f"{jahr} ist gelöscht.")
+
+        if j:
+            ui.button("Weiter bearbeiten" if offen else "Laden", on_click=lambda: oeffnen(jahr))
+            if offen:
+                ui.button("Änderungen verwerfen", on_click=frage(f"Änderungen an {jahr} verwerfen?", "Alles seit dem letzten Speichern geht verloren."
+                          if datei.exists() else "Dieses Jahr wurde nie gespeichert und verschwindet ganz.", "Verwerfen", verwerfen)).props("flat")
+            ui.button("Neu beginnen", on_click=frage(f"{jahr} leeren und neu beginnen?", "Beträge, Strompreise und Zählerstände werden geleert, Haus, Mieter und Belege bleiben. "
+                      "Der gespeicherte Stand wird erst ersetzt, wenn du speicherst.", "Neu beginnen", leeren)).props("flat")
+        n = ablage.dateien_im_ordner(jahr)
+        bleibt = f" Die {n} Dateien in den Belegordnern und in „Ausgabe“ bleiben erhalten." if n > 1 else " Die Datei im Jahresordner bleibt erhalten." if n else ""
+        ui.button(icon="delete", on_click=frage(f"{jahr} löschen?", f"Alle Eingaben für {jahr} werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.{bleibt}",
+                  "Löschen", loeschen, "negative")).props(f'flat round aria-label="{jahr} löschen"').tooltip(f"{jahr} löschen")
 
 
 @ui.page("/", title="Nebenkostenabrechnung")
 def hauptseite(jahr: int | None = None, reiter: str = "Übersicht", fertig: int | None = None):
-    jahre = ablage.jahre()
+    jahre = werkbank.jahre()
     if jahr not in jahre:
         startseite()
         return
     _seite_einrichten()
+    # Der Browser fragt nach, bevor ein Tab mit ungespeicherten Änderungen geschlossen wird
+    ui.add_head_html("<script>addEventListener('beforeunload', e => { if (window.nkUngespeichert) { e.preventDefault(); e.returnValue = ''; } })</script>")
     s = Seite(jahr)
     alle = [("Übersicht", s.uebersicht, ""), ("Unterlagen einlesen", s.unterlagen, ""), ("Kosten", s.kosten, "kosten"), ("Zähler und Strom", s.zaehler, "zaehler"), ("Mieter", s.mieter, "mieter"),
             ("Belege", s.belege, "belege"), ("Rechenregeln", s.regeln, ""), ("Abrechnung erstellen", s.erstellen, "")]
     with ui.header().classes("nk-kopf gap-0"):
         with ui.row().classes("items-center w-full gap-4"):
             ui.label("Nebenkostenabrechnung").classes("nk-marke")
-            ui.select(jahre, value=jahr, label="Jahr", on_change=lambda ev: ui.navigate.to(f"/?jahr={ev.value}")).props("dense outlined").classes("w-28")
+            ui.select(jahre, value=jahr, label="Jahr", on_change=lambda ev: gehe_zu_seite(f"/?jahr={ev.value}")).props("dense outlined").classes("w-28")
+
+            def gespeichert():
+                s.geaendert()
+                ui.notify(f"{jahr} ist gespeichert.", type="positive")
 
             def speichern():
-                s.geaendert()
-                ablage.stand_sichern(s.j)
-                ui.notify(f"{jahr} ist gespeichert. Diesen Stand kannst du auf der Startseite wieder laden.", type="positive")
-            ui.button("Speichern", icon="save", on_click=speichern).props("outline color=white")
-            ui.button("Alle Jahre", icon="folder_open", on_click=lambda: ui.navigate.to("/")).props("outline color=white")
+                try:
+                    werkbank.speichern(jahr)
+                except Konflikt as f:
+                    konflikt_text.set_text(f"{f} Trotzdem speichern und die andere Fassung überschreiben?")
+                    konflikt.open()
+                    return
+                except OSError as f:
+                    ui.notify(f"Speichern nicht möglich: {f.strerror}", type="negative")
+                    return
+                gespeichert()
+            with ui.dialog() as konflikt, ui.card():
+                konflikt_text = ui.label().classes("max-w-md")
+                with ui.row():
+                    ui.button("Überschreiben", on_click=lambda: (werkbank.speichern(jahr, True), konflikt.close(), gespeichert()))
+                    ui.button("Abbrechen", on_click=konflikt.close).props("flat")
+            knopf = ui.button("Speichern", icon="save", on_click=speichern)
+            ui.button("Alle Jahre", icon="folder_open", on_click=lambda: gehe_zu_seite("/")).props("outline color=white")
+            zustand = ui.label().classes("text-sm")
+
+            def zeige_zustand():
+                offen = werkbank.ungespeichert(jahr)
+                knopf.props(remove="outline color text-color").props("color=amber text-color=black" if offen else "outline color=white")
+                zustand.set_text("Nicht gespeichert" if offen else "Gespeichert")
+                ui.run_javascript(f"window.nkUngespeichert = {json.dumps(offen)}")
+            s.folge(zustand, zeige_zustand)
             summe = ui.label().classes("ml-auto")
             s.folge(summe, lambda: summe.set_text(f"Mieteranteil {euro(s.e.summe_mieter)}{' (Entwurf)' if s.e.ist_entwurf else ''}"))
         with ui.tabs().props("align=left no-caps").classes("w-full") as tabs:
@@ -886,7 +918,7 @@ def hauptseite(jahr: int | None = None, reiter: str = "Übersicht", fertig: int 
                         s.zahl_am_reiter(schluessel)
     s.gehe_zu = tabs.set_value
     if fertig is not None:
-        ui.notify(f"{fertig} Werte übernommen, die Belege sind abgelegt.", type="positive")
+        ui.notify(f"{fertig} Werte übernommen, die Belege sind abgelegt. Zum Behalten bitte speichern.", type="positive")
     start = reiter if reiter in [n for n, _, _ in alle] else "Übersicht"
     tabs.set_value(start)
     ergebnisleiste(s, tabs, [n for n, _, _ in alle])
@@ -901,7 +933,7 @@ def hauptseite(jahr: int | None = None, reiter: str = "Übersicht", fertig: int 
 
 
 def starte(wurzel: Path | None = None, port: int = 8765, zeigen: bool = True) -> None:
-    global ablage
+    global ablage, werkbank
     with socket.socket() as so:
         if so.connect_ex(("127.0.0.1", port)) == 0:
             print("Die Software läuft bereits. Der Browser wird geöffnet.")
@@ -909,5 +941,6 @@ def starte(wurzel: Path | None = None, port: int = 8765, zeigen: bool = True) ->
                 webbrowser.open(f"http://127.0.0.1:{port}")
             return
     ablage = Ablage(wurzel)
+    werkbank = Werkbank(ablage)
     # Nur auf diesem Rechner erreichbar, nicht im Heimnetz
     ui.run(host="127.0.0.1", port=port, title="Nebenkostenabrechnung", language="de", reload=False, show=zeigen)

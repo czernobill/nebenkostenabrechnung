@@ -11,7 +11,7 @@ from nebenkosten import ausgabe  # noqa: E402
 from nebenkosten.format import lies_zahl, runde, zahl  # noqa: E402
 from nebenkosten.modell import Jahr, Mieter, Zwischenablesung  # noqa: E402
 from nebenkosten.rechner import ZAEHLER_MIETER, berechne, bewohnte_monate, gradtage  # noqa: E402
-from nebenkosten.speicher import WURZEL, Ablage, leeres_jahr  # noqa: E402
+from nebenkosten.speicher import WURZEL, Ablage, Werkbank, leeres_jahr  # noqa: E402
 
 ERSTDATEN, BEISPIEL = WURZEL / "erstdaten", WURZEL / "beispiel"
 
@@ -61,27 +61,36 @@ def test_neues_jahr_ist_leer(j25):
     assert not leer.mieter and berechne(leer).ist_entwurf
 
 
-def test_jahre_getrennt_speichern_und_laden(tmp_path, j25):
+def test_gespeichert_wird_nur_auf_wunsch(tmp_path, j25):
     a = Ablage(tmp_path)
-    assert a.jahre() == []
-    a.speichern(j25)
-    a.jahr_anlegen(2026, a.quelle_fuer(2026))
-    a.jahr_anlegen(2024, a.quelle_fuer(2024))
-    assert a.jahre() == [2024, 2025, 2026]
-    with pytest.raises(FileExistsError):
-        a.jahr_anlegen(2026)
-    j = a.laden(2025)
-    stand = a.stand_sichern(j)
-    j.kosten[0].betrag = 1
-    a.speichern(j)
-    assert a.stand_laden(stand.read_text(encoding="utf-8")).kosten[0].betrag == j25.kosten[0].betrag
-    assert len(a.staende(2025)) == 2  # der überschriebene Stand ist gesichert
+    w = Werkbank(a)
+    w.einlegen(j25)
+    assert w.jahre() == [2025] and a.jahre() == [] and w.ungespeichert(2025)
+    w.speichern(2025)
+    assert a.jahre() == [2025] and not w.ungespeichert(2025)
+    w.oeffnen(2025).kosten[0].betrag = 1
+    assert w.ungespeichert(2025) and a.laden(2025).kosten[0].betrag != 1
+    w.verwerfen(2025)
+    assert w.oeffnen(2025).kosten[0].betrag != 1 and not w.ungespeichert(2025)
+    # Neu beginnen ersetzt den gespeicherten Stand erst beim Speichern
+    w.einlegen(leeres_jahr(2025, w.oeffnen(2025)))
+    assert w.oeffnen(2025).kosten[0].betrag is None and a.laden(2025).kosten[0].betrag
+    w.speichern(2025)
+    assert a.laden(2025).kosten[0].betrag is None
+
+
+def test_loeschen_laesst_belege_stehen(tmp_path, j25):
+    a = Ablage(tmp_path)
+    w = Werkbank(a)
+    for jahr in (2025, 2026):
+        w.einlegen(j25 if jahr == 2025 else leeres_jahr(2026, j25))
+        w.speichern(jahr)
     (tmp_path / "2025" / "MVV" / "r.pdf").write_bytes(b"1")
-    neu = a.neu_beginnen(2025)
-    assert neu.kosten[0].betrag is None and neu.mieter[0] == j25.mieter[0] and (tmp_path / "2025" / "MVV" / "r.pdf").exists()
-    j = a.laden(2026)
-    a.vorjahr_eintragen(j)
-    assert j.kosten[0].vorjahr is None and j.kosten[0].betrag is None
+    w.loeschen(2025)
+    w.loeschen(2026)
+    assert w.jahre() == a.jahre() == []
+    assert [str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*") if p.is_file()] == [str(Path("2025/MVV/r.pdf"))]
+    assert not (tmp_path / "2026").exists()
 
 
 def test_brief_in_ich_form_mit_hoechstens_einer_unterschrift(j25, tmp_path):
@@ -161,7 +170,8 @@ def test_gradtage_und_zahlen():
 def test_ablage_belege_und_ausgabe(tmp_path, j25):
     a = Ablage(tmp_path)
     a.speichern(j25)
-    j = a.jahr_anlegen(2026, j25)
+    j = leeres_jahr(2026, j25)
+    a.speichern(j)
     assert (tmp_path / "2026" / "03_Versicherungen").is_dir()
     assert not list((tmp_path / "2026").glob("02_*"))
     b1 = a.beleg_ablegen(j, "C:\\x\\Bescheid.pdf", b"1", "01_Grundsteuer")
@@ -172,7 +182,9 @@ def test_ablage_belege_und_ausgabe(tmp_path, j25):
     (tmp_path / "2026" / "MVV" / "von Hand.pdf").write_bytes(b"3")
     (tmp_path / "2026" / "MVV" / "Thumbs.db").write_bytes(b"4")
     assert a.belege_abgleichen(j) == 1 and a.belege_abgleichen(j) == 0
-    assert a.laden(2026).belege[-1].datei == "von Hand.pdf"
+    assert j.belege[-1].datei == "von Hand.pdf"
+    (tmp_path / "2026" / "MVV" / "von Hand.pdf").rename(tmp_path / "2026" / "05_Strom" / "von Hand.pdf")
+    assert a.belege_abgleichen(j) == 0 and j.belege[-1].ordner == "05_Strom"
     dateien = ausgabe.erzeuge(a, a.laden(2025))
     assert [d.suffix for d in dateien] == [".docx", ".xlsx", ".html"]
     d = docx.Document(str(dateien[0]))

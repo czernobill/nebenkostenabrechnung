@@ -13,8 +13,10 @@ Von Hand: `conda env create -f environment.yml`, dann `conda activate nebenkoste
 Beim Öffnen ist kein Jahr geladen. Auf der Startseite:
 
 - **Jahr hinzufügen:** legt ein leeres Jahr an. Auf Wunsch kommen Haus, Mieter und Verteilerschlüssel aus dem nächstgelegenen Jahr mit, nie aber Beträge, Strompreise oder Zählerstände.
-- **Laden:** öffnet ein gespeichertes Jahr. „Früheren Stand laden“ holt eine mit „Speichern“ angelegte Fassung zurück.
-- **Neu beginnen:** leert die Eingaben eines Jahres. Der bisherige Stand wird vorher gespeichert, Belege bleiben.
+- **Laden:** öffnet ein gespeichertes Jahr.
+- **Neu beginnen:** leert Beträge, Preise und Zählerstände. Der gespeicherte Stand bleibt, bis du speicherst.
+- **Mülltonne:** löscht ein Jahr endgültig. Belege und erzeugte Dateien bleiben im Ordner.
+- **Datei laden:** öffnet eine `abrechnung.json`, zum Beispiel aus einer Sicherung.
 
 Im Jahr:
 
@@ -23,7 +25,7 @@ Im Jahr:
 3. **Mieter:** Bei Ein- oder Auszug das Datum ändern, nächsten Mieter hinzufügen. Die Zahl der NK-Zahlungen folgt den bewohnten Monaten.
 4. **Abrechnung erstellen:** Word, Excel und HTML landen im Ordner `Ausgabe`. Solange etwas fehlt, heißen sie `…_ENTWURF`.
 
-Jede Eingabe wird sofort im Jahr gesichert. „Speichern“ legt zusätzlich einen Stand an, zu dem du zurückkehren kannst.
+**Es gibt kein automatisches Speichern.** Eingaben bleiben erhalten, solange das schwarze Fenster offen ist. Dauerhaft wird ein Jahr erst mit „Speichern“ (gelb, solange etwas offen ist). Nur Belegdateien werden sofort in den Ordner kopiert.
 
 ## Rechnungen auslesen
 
@@ -47,7 +49,6 @@ Abrechnungen/2026/
   abrechnung.json        alle Eingaben (für eine Sicherung den Ordner Abrechnungen kopieren)
   01_Grundsteuer/  03_Versicherungen/  04_Schornsteinfeger/  05_Strom/  MVV/
   alt/                   ersetzte Belege
-  Gespeicherte Staende/  mit „Speichern“ angelegte Fassungen
   Zaehlerstaende/, Sonstiges/   entstehen beim ersten Beleg
   Ausgabe/               erzeugte Dateien
 ```

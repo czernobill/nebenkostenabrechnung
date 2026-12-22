@@ -6,7 +6,7 @@ import socket
 import subprocess
 import sys
 import webbrowser
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from fastapi.responses import HTMLResponse
@@ -15,7 +15,7 @@ from nicegui import app, ui
 from . import ausgabe, dashboard, erkennung, zaehlerimport
 from .format import datum, euro, lies_zahl, zahl
 from .modell import ORDNER, ORDNER_BEI_BEDARF, SCHLUESSEL_TEXT, Jahr, Kostenart, Mieter, Zwischenablesung
-from .rechner import REGEL_TEXT, ZAEHLER_MIETER, Vergleich, berechne, bewohnte_monate, endstand, regelvergleich, sichtbare_regeln
+from .rechner import REGEL_TEXT, ZAEHLER_MIETER, fortschritt, Vergleich, berechne, bewohnte_monate, endstand, regelvergleich, sichtbare_regeln
 from .speicher import Ablage, Konflikt
 
 ablage: Ablage
@@ -48,6 +48,7 @@ class Seite:
     def __init__(self, jahr: int):
         self.j = ablage.laden(jahr)
         ablage.belege_abgleichen(self.j)
+        ablage.vorjahr_eintragen(self.j)
         self.e = berechne(self.j)
         self.live: list = []  # (Element, Funktion): nach jeder Änderung erneuern, solange das Element existiert
 
@@ -117,19 +118,21 @@ class Seite:
         ui.notify(f"{grund} Die Seite wird neu geladen, bitte die letzte Eingabe wiederholen.", type="warning")
         ui.timer(2.5, lambda: ui.navigate.to(f"/?jahr={self.j.jahr}"), once=True)
 
-    def zahlfeld(self, label, objekt, feld, *, stellen=2, einheit="", leer_ok=False, breite="w-40", danach=None, platzhalter="", minimum=0):
+    def zahlfeld(self, label, objekt, feld, *, stellen=2, einheit="", leer_ok=False, breite="w-40", danach=None, platzhalter="", minimum=0, nullen_leer=False):
         """Eingabefeld für deutsche Zahlen (1.234,56). Übernimmt beim Verlassen des Felds."""
         lesen = (lambda: objekt.get(feld)) if isinstance(objekt, dict) else (lambda: getattr(objekt, feld))
 
         def anzeige():
             w = lesen()
-            return "" if w is None else zahl(w, stellen, fest=stellen == 2)
+            return "" if w is None or (w == 0 and nullen_leer) else zahl(w, stellen, fest=stellen == 2)
 
         def uebernehmen():
             if inp.value == anzeige():
                 return
             try:
                 wert = lies_zahl(inp.value)
+                if wert is None and nullen_leer:
+                    wert = 0.0
                 if wert is None and not leer_ok:
                     raise ValueError("Bitte eine Zahl eingeben")
                 if wert is not None and wert < minimum:
@@ -148,6 +151,7 @@ class Seite:
             inp.value = anzeige()
             self.geaendert()
 
+        platzhalter = platzhalter or ("0" if leer_ok or nullen_leer else "")
         inp = ui.input(label, value=anzeige(), placeholder=platzhalter).classes(breite).props(f'dense outlined suffix="{einheit}" inputmode=decimal {"stack-label" if platzhalter else ""}')
         inp.on("blur", uebernehmen).on("keydown.enter", uebernehmen)
         return inp
@@ -223,7 +227,7 @@ class Seite:
     @ui.refreshable_method
     def kosten(self):
         j = self.j
-        self.titel("Kosten des Hauses", "Die Beträge sind mit dem Vorjahr vorbelegt. Trag den neuen Betrag ein oder setz den Haken, wenn der Vorjahreswert weiter gilt.")
+        self.titel("Kosten des Hauses", "Die Beträge kommen aus den eingelesenen Rechnungen. Du kannst sie auch von Hand eintragen.")
         self.meldungen("kosten")
         with ui.column().classes("nk-block"):
             self._kostenzeilen()
@@ -246,6 +250,9 @@ class Seite:
                         vj = ui.label().classes("w-40 text-right pr-3 text-xs whitespace-pre-line text-gray-600 dark:text-gray-400")
 
                         def zum_vorjahr(vj=vj, k=k):
+                            if k.vorjahr is None or not self.e.kosten[k.id]:
+                                vj.set_text("" if k.vorjahr is None else f"Vorjahr: {euro(k.vorjahr)}")
+                                return
                             v = Vergleich(k.vorjahr, self.e.kosten[k.id])
                             vj.set_text(f"Vorjahr: {euro(k.vorjahr)}" + ("" if v.euro == 0 else f"\n{dashboard.abweichung_euro(v)}, {dashboard.abweichung_prozent(v)}"))
                         self.folge(vj, zum_vorjahr)
@@ -293,7 +300,7 @@ class Seite:
 
     def zaehler(self):
         j = self.j
-        self.titel("Zählerstände", "Der Anfangsstand kommt aus dem Vorjahr. Solange ein Endstand fehlt, rechnet die Software mit einer Schätzung und kennzeichnet das Ergebnis als Entwurf.")
+        self.titel("Zählerstände", "Die Stände kommen aus deiner Excel-Datei oder von Hand. Fehlt nur der Endstand, rechnet die Software mit einer Schätzung und kennzeichnet das Ergebnis als Entwurf.")
         with ui.row().classes("items-center gap-3 mt-2"):
             pfad = self.textfeld("Excel-Datei mit Ablesungen", j, "zaehlerdatei", "w-[32rem] max-w-full")
             ui.button("Zählerstände einlesen", on_click=lambda: self.einlesen(pfad.value)).props("outline")
@@ -310,13 +317,16 @@ class Seite:
         for z in [z for z in j.zaehler if z.gruppe == gruppe]:
             with ui.row().classes("items-center gap-3 nk-zeile") as zeile:
                 ui.label(z.name).classes("w-56")
-                self.zahlfeld("Stand Anfang", z, "anfang", stellen=3, einheit=z.einheit)
+                self.zahlfeld("Stand Anfang", z, "anfang", stellen=3, einheit=z.einheit, leer_ok=True).classes("nk-ziel" if z.anfang is None else "")
                 self.zahlfeld("Stand Ende", z, "ende", stellen=3, einheit=z.einheit, leer_ok=True,
-                              platzhalter=f"ca. {zahl(endstand(j, z.id), 1)}" if z.vorjahr_verbrauch or z.prognose is not None else "").classes("nk-ziel")
+                              platzhalter=f"ca. {zahl(endstand(j, z.id), 1)}" if z.anfang is not None and (z.vorjahr_verbrauch or z.prognose is not None) else "").classes("nk-ziel")
                 lab = ui.label().classes("text-sm w-96")
 
                 def zeigen(z=z, lab=lab):
-                    v = endstand(j, z.id) - z.anfang
+                    v = endstand(j, z.id) - z.start
+                    if z.anfang is None and z.ende is None:
+                        lab.set_text(f"Vorjahr {zahl(z.vorjahr_verbrauch, 1)} {z.einheit}" if z.vorjahr_verbrauch else "")
+                        return
                     vj = f", Vorjahr {zahl(z.vorjahr_verbrauch, 1 if z.einheit != 'MWh' else 3)}" if z.vorjahr_verbrauch is not None else ""
                     lab.set_text(f"{'Verbrauch' if z.ende is not None else 'geschätzt'}: {zahl(v, 3)} {z.einheit}{vj}" + (f" ({z.prognose_text})" if z.ende is None and z.prognose_text else ""))
                     lab.classes(replace="text-sm w-96 " + ("text-red-700 dark:text-red-300" if v < 0 else "" if z.ende is not None else "text-gray-600 dark:text-gray-400"))
@@ -329,12 +339,12 @@ class Seite:
         self.titel("Stromrechnung", "Preise netto, wie auf der Rechnung. Der Bruttobetrag dient nur zur Kontrolle.")
         with ui.row().classes("items-center gap-3 nk-zeile") as zeile:
             self.textfeld("Versorger", s, "versorger", "w-48")
-            self.zahlfeld("Arbeitspreis netto", s, "arbeitspreis_netto", stellen=6, einheit="€/kWh", danach=pruef, breite="w-48")
-            self.zahlfeld("Grundpreis netto", s, "grundpreis_netto", einheit="€/Jahr", danach=pruef, breite="w-44")
-            self.zahlfeld("Gesamtverbrauch", s, "gesamt_kwh", stellen=3, einheit="kWh", danach=pruef, breite="w-44")
+            self.zahlfeld("Arbeitspreis netto", s, "arbeitspreis_netto", stellen=6, nullen_leer=True, einheit="€/kWh", danach=pruef, breite="w-48")
+            self.zahlfeld("Grundpreis netto", s, "grundpreis_netto", nullen_leer=True, einheit="€/Jahr", danach=pruef, breite="w-44")
+            self.zahlfeld("Gesamtverbrauch", s, "gesamt_kwh", stellen=3, nullen_leer=True, einheit="kWh", danach=pruef, breite="w-44")
             self.zahlfeld("Kosten brutto vor Gutschriften", s, "rechnungsbetrag", einheit="€", leer_ok=True, breite="w-60")
-            self.zahlfeld("Neukundenbonus brutto", s, "bonus", einheit="€", breite="w-48")
-            self.zahlfeld("Netzentgelt-Pauschale brutto", s, "netzpauschale", einheit="€", breite="w-56")
+            self.zahlfeld("Neukundenbonus brutto", s, "bonus", nullen_leer=True, einheit="€", breite="w-48")
+            self.zahlfeld("Netzentgelt-Pauschale brutto", s, "netzpauschale", nullen_leer=True, einheit="€", breite="w-56")
             self.haken(s)
         self.markiere(zeile, "strom")
 
@@ -601,6 +611,8 @@ class Seite:
                             ordner = x["dok"].ordner if any(v.auswaehlen for v in meine) else "alt"
                             if x["beleg"] is None:
                                 x["beleg"] = ablage.beleg_ablegen(j, x["name"], x["inhalt"], ordner)
+                            elif ordner == "alt":
+                                ablage.beleg_verschieben(j, x["beleg"], ordner)
                             erkennung.beschrifte(x["beleg"], x["dok"], j.jahr)
                         erkennung.uebernehmen(j, gewaehlt)
                     except Konflikt as f:
@@ -702,11 +714,20 @@ class Seite:
 
 def ergebnisleiste(s: Seite, details) -> None:
     """Immer sichtbare Leiste unten: Rückerstattung (grün) oder Nachforderung (rot) je Mieter."""
-    with ui.footer().classes("p-0 gap-0 justify-end").style("background:var(--tief)") as fuss:
+    with ui.footer().classes("p-0 gap-0 justify-end").style("background:var(--tief);color:var(--text)") as fuss:
         @ui.refreshable
         def leiste():
             e = s.e
+            # Die Allgemeinstrom-Pauschale allein ergibt noch kein sinnvolles Ergebnis
+            eingelesen = e.kosten.get("heizung") or any(k.betrag for k in s.j.kosten)
+            if not e.mieter:
+                with ui.row().classes("px-5 py-4"):
+                    ui.label("Noch kein Mieter eingetragen")
             for m in e.mieter:
+                if not eingelesen:
+                    with ui.row().classes("items-center px-5 py-4"):
+                        ui.label(f"{m.mieter.name}: noch keine Kosten eingelesen")
+                    continue
                 zurueck = m.saldo >= 0
                 with ui.row().classes("items-center gap-6 px-5 py-2 text-white no-wrap").style(f"background:{'#3f7d1a' if zurueck else '#b3261e'}"):
                     with ui.column().classes("gap-0"):
@@ -718,34 +739,128 @@ def ergebnisleiste(s: Seite, details) -> None:
     s.live.append((fuss, leiste.refresh))
 
 
-def _neues_jahr(jahr: int) -> None:
+def _seite_einrichten() -> None:
+    ui.button.default_props("no-caps")
+    ui.colors(primary="#0b7285")
+    ui.dark_mode(None)
+    ui.add_css(CSS.read_text(encoding="utf-8"))
+
+
+def _stand_name(pfad: Path) -> str:
+    """2026_2026-12-22_22-10-05_vor Neubeginn -> 22.12.2026, 22:10 (vor Neubeginn)"""
+    teile = pfad.stem.split("_", 3)
     try:
-        ablage.neues_jahr(jahr)
-    except (FileExistsError, FileNotFoundError) as f:
-        ui.notify(str(f), type="negative")
-        return
-    ui.navigate.to(f"/?jahr={jahr}")
+        zeit = datetime.strptime("_".join(teile[1:3]), "%Y-%m-%d_%H-%M-%S")
+    except ValueError:
+        return pfad.stem
+    return f"{zeit:%d.%m.%Y, %H:%M}" + (f" ({teile[3]})" if len(teile) > 3 else "")
+
+
+def startseite() -> None:
+    """Beim Öffnen ist kein Jahr geladen."""
+    _seite_einrichten()
+    with ui.header().classes("nk-kopf").style("padding-bottom:12px!important"):
+        ui.label("Nebenkostenabrechnung").classes("nk-marke")
+    jahre = ablage.jahre()
+
+    def oeffnen(jahr, reiter="Übersicht"):
+        ui.navigate.to(f"/?jahr={jahr}&reiter={reiter}")
+
+    def laden(inhalt: str):
+        try:
+            j = ablage.stand_laden(inhalt)
+        except ValueError:
+            ui.notify("Das ist keine gespeicherte Nebenkostenabrechnung.", type="negative")
+            return
+        oeffnen(j.jahr)
+
+    with ui.column().classes("nk-inhalt gap-4 pt-2"):
+        ui.label("Jahr hinzufügen").classes("nk-titel")
+        with ui.row().classes("items-center gap-4 nk-block"):
+            vorschlag = max(jahre) + 1 if jahre else date.today().year
+            feld = ui.input("Jahr", value=str(vorschlag)).props("dense outlined inputmode=numeric maxlength=4").classes("w-28")
+            mit = ui.checkbox("Haus, Mieter und Verteilerschlüssel aus dem nächstgelegenen Jahr übernehmen", value=bool(jahre))
+            mit.set_visibility(bool(jahre))
+
+            def dazu():
+                text = (feld.value or "").strip()
+                if not (text.isdigit() and 2000 <= int(text) <= 2100):
+                    ui.notify("Bitte ein Jahr zwischen 2000 und 2100 eingeben.", type="negative")
+                    return
+                try:
+                    ablage.jahr_anlegen(int(text), ablage.quelle_fuer(int(text)) if mit.value else None)
+                except FileExistsError:
+                    ui.notify(f"{text} gibt es schon. Du kannst es unten laden oder neu beginnen.", type="warning")
+                    return
+                oeffnen(text, "Unterlagen einlesen")
+            ui.button("Hinzufügen", on_click=dazu)
+            ui.label("Beträge, Strompreise und Zählerstände bleiben leer, bis du Rechnungen und Excel-Datei einliest.").classes("text-sm w-full")
+
+        ui.label("Gespeicherte Jahre").classes("nk-titel")
+        if not jahre:
+            ui.label("Noch keine Jahre gespeichert.")
+        for jahr in reversed(jahre):
+            with ui.row().classes("items-center gap-4 nk-block"):
+                ui.label(str(jahr)).classes("nk-titel w-16")
+                try:
+                    j = ablage.laden(jahr)
+                    e = berechne(j)
+                except Exception as f:  # beschädigte Datei darf die anderen Jahre nicht sperren
+                    ui.label(f"Die Datei lässt sich nicht lesen ({type(f).__name__}). Unten kannst du einen früheren Stand laden.").classes("grow")
+                    j = None
+                if j:
+                    zuletzt = datetime.fromtimestamp((ablage.ordner(jahr) / "abrechnung.json").stat().st_mtime)
+                    a, b = (sum(x) for x in zip(*fortschritt(j).values()))
+                    with ui.column().classes("gap-0 grow"):
+                        ui.label(", ".join(m.mieter.name for m in e.mieter) or "Kein Mieter eingetragen")
+                        ui.label(f"{a} von {b} Angaben vorhanden, zuletzt geändert am {zuletzt:%d.%m.%Y um %H:%M}").classes("text-sm")
+                    ui.button("Laden", on_click=lambda y=jahr: oeffnen(y))
+                staende = ablage.staende(jahr)
+                if staende:
+                    wahl = ui.select({str(p): _stand_name(p) for p in staende}, label="Früheren Stand laden",
+                                     on_change=lambda ev: laden(Path(ev.value).read_text(encoding="utf-8")))
+                    wahl.props("dense outlined").classes("w-64")
+                if j:
+                    with ui.dialog() as frage, ui.card():
+                        ui.label(f"{jahr} leeren und neu beginnen?").classes("text-lg font-medium")
+                        ui.label("Beträge, Strompreise und Zählerstände werden gelöscht. Der jetzige Stand wird vorher gespeichert und lässt sich wieder laden. Belege, Haus und Mieter bleiben.").classes("max-w-md")
+                        with ui.row():
+                            ui.button("Neu beginnen", on_click=lambda y=jahr: (ablage.neu_beginnen(y), oeffnen(y, "Unterlagen einlesen")))
+                            ui.button("Abbrechen", on_click=frage.close).props("flat")
+                    ui.button("Neu beginnen", on_click=frage.open).props("flat")
+
+        ui.label("Datei laden").classes("nk-titel")
+        with ui.row().classes("items-center gap-4 nk-block"):
+            async def datei(ev):
+                try:
+                    laden((await ev.file.read()).decode("utf-8"))
+                except UnicodeDecodeError:
+                    ui.notify("Das ist keine gespeicherte Nebenkostenabrechnung.", type="negative")
+            ui.upload(label="Gespeichertes Jahr auswählen (.json)", auto_upload=True, on_upload=datei).props('flat bordered accept=".json"').classes("w-96")
+            ui.label("Zum Beispiel von einem anderen PC oder aus einer Sicherung. Gibt es das Jahr schon, wird der jetzige Stand vorher gespeichert.").classes("text-sm max-w-md")
 
 
 @ui.page("/", title="Nebenkostenabrechnung")
 def hauptseite(jahr: int | None = None, reiter: str = "Übersicht", fertig: int | None = None):
     jahre = ablage.jahre()
-    if not jahre:
-        ui.label("Es gibt noch keine Daten. Die Datei erstdaten/2025.json fehlt.")
+    if jahr not in jahre:
+        startseite()
         return
-    jahr = jahr if jahr in jahre else jahre[-1]
-    ui.button.default_props("no-caps")
+    _seite_einrichten()
     s = Seite(jahr)
-    ui.colors(primary="#0b7285")
-    ui.dark_mode(None)
-    ui.add_css(CSS.read_text(encoding="utf-8"))
     alle = [("Übersicht", s.uebersicht, ""), ("Unterlagen einlesen", s.unterlagen, ""), ("Kosten", s.kosten, "kosten"), ("Zähler und Strom", s.zaehler, "zaehler"), ("Mieter", s.mieter, "mieter"),
             ("Belege", s.belege, "belege"), ("Rechenregeln", s.regeln, ""), ("Abrechnung erstellen", s.erstellen, "")]
     with ui.header().classes("nk-kopf gap-0"):
         with ui.row().classes("items-center w-full gap-4"):
             ui.label("Nebenkostenabrechnung").classes("nk-marke")
             ui.select(jahre, value=jahr, label="Jahr", on_change=lambda ev: ui.navigate.to(f"/?jahr={ev.value}")).props("dense outlined").classes("w-28")
-            ui.button(f"{jahre[-1] + 1} anlegen", on_click=lambda: _neues_jahr(jahre[-1] + 1)).props("outline color=white")
+
+            def speichern():
+                s.geaendert()
+                ablage.stand_sichern(s.j)
+                ui.notify(f"{jahr} ist gespeichert. Diesen Stand kannst du auf der Startseite wieder laden.", type="positive")
+            ui.button("Speichern", icon="save", on_click=speichern).props("outline color=white")
+            ui.button("Alle Jahre", icon="folder_open", on_click=lambda: ui.navigate.to("/")).props("outline color=white")
             summe = ui.label().classes("ml-auto")
             s.folge(summe, lambda: summe.set_text(f"Mieteranteil {euro(s.e.summe_mieter)}{' (Entwurf)' if s.e.ist_entwurf else ''}"))
         with ui.tabs().props("align=left no-caps").classes("w-full") as tabs:
@@ -777,6 +892,5 @@ def starte(wurzel: Path | None = None, port: int = 8765, zeigen: bool = True) ->
                 webbrowser.open(f"http://127.0.0.1:{port}")
             return
     ablage = Ablage(wurzel)
-    ablage.erstdaten_uebernehmen()
     # Nur auf diesem Rechner erreichbar, nicht im Heimnetz
     ui.run(host="127.0.0.1", port=port, title="Nebenkostenabrechnung", language="de", reload=False, show=zeigen)

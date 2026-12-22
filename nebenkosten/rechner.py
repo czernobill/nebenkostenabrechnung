@@ -126,15 +126,20 @@ def _teile(a: float, b: float) -> float:
 
 
 def endstand(j: Jahr, zid: str) -> float:
-    """Eingetragener Endstand, sonst Prognose, sonst Anfangsstand + Vorjahresverbrauch."""
+    """Eingetragener Endstand, sonst Prognose, sonst Anfangsstand + Vorjahresverbrauch.
+
+    Ohne Anfangsstand ist noch nichts eingelesen, dann gilt der Verbrauch als 0.
+    """
     z = j.z(zid)
     if z.ende is not None:
         return z.ende
-    return z.prognose if z.prognose is not None else z.anfang + (z.vorjahr_verbrauch or 0)
+    if z.prognose is not None:
+        return z.prognose
+    return z.start + (z.vorjahr_verbrauch or 0 if z.anfang is not None else 0)
 
 
 def verbraeuche(j: Jahr) -> dict[str, float]:
-    return {z.id: endstand(j, z.id) - z.anfang for z in j.zaehler}
+    return {z.id: endstand(j, z.id) - z.start for z in j.zaehler}
 
 
 def _summe(v: dict[str, float], plan: dict[str, int]) -> float:
@@ -152,7 +157,7 @@ def _summentext(j: Jahr, v: dict[str, float], plan: dict[str, int]) -> str:
 def _staende_am(j: Jahr, tag: date) -> dict[str, float] | None:
     """Zählerstände am Ende eines Tages; None, wenn nicht (vollständig) abgelesen."""
     if tag <= date(j.jahr - 1, 12, 31):
-        return {z: j.z(z).anfang for z in ZAEHLER_MIETER}
+        return {z: j.z(z).start for z in ZAEHLER_MIETER}
     if tag >= date(j.jahr, 12, 31):
         return {z: endstand(j, z) for z in ZAEHLER_MIETER}
     # Auszug kurz vor Silvester oder Einzug kurz nach Neujahr: Jahresstände gelten
@@ -160,7 +165,7 @@ def _staende_am(j: Jahr, tag: date) -> dict[str, float] | None:
         if (date(j.jahr, 12, 31) - tag).days <= TOLERANZ_TAGE:
             return {z: endstand(j, z) for z in ZAEHLER_MIETER}
         if (tag - date(j.jahr - 1, 12, 31)).days <= TOLERANZ_TAGE:
-            return {z: j.z(z).anfang for z in ZAEHLER_MIETER}
+            return {z: j.z(z).start for z in ZAEHLER_MIETER}
     pflicht = [z for z in ZAEHLER_MIETER if z not in NUR_JAEHRLICH]
     nah = [a for a in j.zwischenablesungen
            if abs((a.datum - tag).days) <= TOLERANZ_TAGE and all(z in a.staende for z in pflicht)]
@@ -169,7 +174,7 @@ def _staende_am(j: Jahr, tag: date) -> dict[str, float] | None:
     staende = dict(min(nah, key=lambda a: abs((a.datum - tag).days)).staende)
     for z in NUR_JAEHRLICH:
         if z not in staende:
-            staende[z] = j.z(z).anfang + (endstand(j, z) - j.z(z).anfang) * _personentage_bis(j, tag)
+            staende[z] = j.z(z).start + (endstand(j, z) - j.z(z).start) * _personentage_bis(j, tag)
     return staende
 
 
@@ -207,7 +212,7 @@ def berechne(j: Jahr) -> Ergebnis:
     B = "Wasser"
     w["eg"], w["og"], w["haupt"] = _summe(v, WASSER_EG), _summe(v, WASSER_OG), v["haupt"]
     w["allg"] = w["haupt"] - w["eg"] - w["og"]
-    schritt(B, "Hauszähler", f"{zahl(endstand(j, 'haupt'), 3)} − {zahl(j.z('haupt').anfang, 3)}", f"{zahl(w['haupt'], 3)} m³")
+    schritt(B, "Hauszähler", f"{zahl(endstand(j, 'haupt'), 3)} − {zahl(j.z('haupt').start, 3)}", f"{zahl(w['haupt'], 3)} m³")
     schritt(B, "Verbrauch EG (kalt + warm)", _summentext(j, v, WASSER_EG), f"{zahl(w['eg'], 3)} m³")
     schritt(B, "Verbrauch OG/DG (kalt + warm)", _summentext(j, v, WASSER_OG), f"{zahl(w['og'], 3)} m³")
     schritt(B, "Allgemeinwasser (Rest)", f"{zahl(w['haupt'], 3)} − {zahl(w['eg'], 3)} − {zahl(w['og'], 3)}", f"{zahl(w['allg'], 3)} m³")
@@ -236,7 +241,7 @@ def berechne(j: Jahr) -> Ergebnis:
     w["wago"] = v["wago"]
     w["kwh_allgemein"] = w["wago"] - v["shelly"] - v["zirkulation"]
     w["kwh"] = w["wago"]
-    schritt(B, "Strom Heizungsanlage (WAGO)", f"{zahl(endstand(j, 'wago'), 3)} − {zahl(j.z('wago').anfang, 3)}", f"{zahl(w['wago'], 1)} kWh")
+    schritt(B, "Strom Heizungsanlage (WAGO)", f"{zahl(endstand(j, 'wago'), 3)} − {zahl(j.z('wago').start, 3)}", f"{zahl(w['wago'], 1)} kWh")
     if r.allgemeinstrom_aus_wago:
         w["kwh"] = w["wago"] - w["kwh_allgemein"]
         schritt(B, "ohne Allgemeinstrom", f"{zahl(v['shelly'], 1)} (Wärmepumpe) + {zahl(v['zirkulation'], 1)} (Zirkulation)", f"{zahl(w['kwh'], 1)} kWh")
@@ -410,8 +415,8 @@ def _pruefe_eingaben(j: Jahr, w: dict, v: dict, hin: list[Hinweis]) -> None:
     if leer:
         neu("fehlt", "Betrag fehlt: " + ", ".join(k.name for k in leer), "kosten", [f"kosten:{k.id}" for k in leer], "Betrag fehlt")
     if offen:
-        neu("fehlt", "Noch nicht geprüfte Vorjahreswerte: " + ", ".join(k.name for k in offen), "kosten",
-            [f"kosten:{k.id}" for k in offen], "Vorjahreswert, noch nicht geprüft")
+        neu("fehlt", "Noch nicht geprüft: " + ", ".join(k.name for k in offen), "kosten",
+            [f"kosten:{k.id}" for k in offen], "Noch nicht geprüft")
     for k in eingabe:
         if k.bestaetigt and k.vorjahr and k.betrag is not None and not 0.7 <= k.betrag / k.vorjahr <= 1.4:
             neu("warnung", f"{k.name}: {euro(k.betrag)} statt {euro(k.vorjahr)} im Vorjahr.", "kosten", [f"kosten:{k.id}"], "Starke Abweichung zum Vorjahr")
@@ -420,13 +425,18 @@ def _pruefe_eingaben(j: Jahr, w: dict, v: dict, hin: list[Hinweis]) -> None:
                 f"Rechnungsdatum liegt weit vor {j.jahr}")
 
     # ------------------------------------------------------------------ Zähler
-    if not j.strom.bestaetigt:
-        neu("fehlt", "Strompreise und Gesamtverbrauch stammen aus dem Vorjahr und sind noch nicht geprüft.", "zaehler", ["strom"])
+    if not (j.strom.arbeitspreis_netto and j.strom.gesamt_kwh):
+        neu("fehlt", "Strompreise und Gesamtverbrauch fehlen.", "zaehler", ["strom"])
+    elif not j.strom.bestaetigt:
+        neu("fehlt", "Strompreise und Gesamtverbrauch sind noch nicht geprüft.", "zaehler", ["strom"])
     if (j.strom.bonus or j.strom.netzpauschale) and not j.regeln.gutschriften_abziehen:
         neu("warnung", f"Die Stromrechnung enthält Gutschriften ({euro(j.strom.bonus)} Bonus, {euro(j.strom.netzpauschale)} Netzentgelt-Pauschale), die nicht an die Mieter weitergegeben werden. "
             "Einstellbar unter „Rechenregeln“.", "zaehler", ["strom"], "Gutschriften werden nicht weitergegeben")
     optional = _optionale_zaehler(j)
-    fehlt = [z for z in j.zaehler if z.ende is None and z.id not in optional]
+    leer = [z for z in j.zaehler if z.id not in optional and z.anfang is None]
+    if leer:
+        neu("fehlt", "Zählerstände fehlen: " + ", ".join(z.name for z in leer), "zaehler", [f"zaehler:{z.id}" for z in leer], "Zählerstände fehlen")
+    fehlt = [z for z in j.zaehler if z.id not in optional and z.anfang is not None and z.ende is None]
     if fehlt:
         neu("fehlt", "Endstand fehlt, gerechnet wird mit einer Schätzung: " + ", ".join(z.name for z in fehlt), "zaehler",
             [f"zaehler:{z.id}" for z in fehlt], "Endstand fehlt")
@@ -443,7 +453,7 @@ def _pruefe_eingaben(j: Jahr, w: dict, v: dict, hin: list[Hinweis]) -> None:
         neu("warnung", f"Der WAGO-Zähler zeigt mit {zahl(w['wago'], 0)} kWh mehr als der Gesamtverbrauch laut Stromrechnung ({zahl(j.strom.gesamt_kwh, 0)} kWh).",
             "zaehler", ["strom", "zaehler:wago"])
     for z in j.zaehler:
-        if z.ende is None or z.id in optional:
+        if z.ende is None or z.anfang is None or z.id in optional:
             continue
         if v[z.id] < 0:
             neu("fehlt", f"{z.name}: Der Endstand ist kleiner als der Anfangsstand.", "zaehler", [f"zaehler:{z.id}"], "Endstand ist kleiner als der Anfangsstand")
@@ -464,7 +474,7 @@ def _pruefe_eingaben(j: Jahr, w: dict, v: dict, hin: list[Hinweis]) -> None:
         ohne = [j.z(z).name for z in ZAEHLER_MIETER if z not in a.staende]
         if ohne:
             neu("warnung", f"Zwischenablesung {datum(a.datum)}: {', '.join(ohne)} fehlt.", "mieter", ziel)
-        falsch = [j.z(z).name for z, wert in a.staende.items() if wert < j.z(z).anfang or (j.z(z).ende is not None and wert > j.z(z).ende)]
+        falsch = [j.z(z).name for z, wert in a.staende.items() if wert < j.z(z).start or (j.z(z).ende is not None and wert > j.z(z).ende)]
         if falsch:
             neu("fehlt", f"Zwischenablesung {datum(a.datum)}: {', '.join(falsch)} liegt nicht zwischen Anfangs- und Endstand.", "mieter", ziel)
         if not any(abs((a.datum - t).days) <= TOLERANZ_TAGE for t in grenzen):
@@ -489,7 +499,7 @@ def fortschritt(j: Jahr) -> dict[str, tuple[int, int]]:
     zaehler = [z for z in j.zaehler if z.id not in _optionale_zaehler(j)]
     return {
         "kosten": (sum(k.bestaetigt and k.betrag is not None for k in kosten), len(kosten)),
-        "zaehler": (sum(z.ende is not None for z in zaehler) + j.strom.bestaetigt, len(zaehler) + 1),
+        "zaehler": (sum(z.anfang is not None and z.ende is not None for z in zaehler) + (j.strom.bestaetigt and j.strom.arbeitspreis_netto > 0), len(zaehler) + 1),
         "mieter": (sum(m.bestaetigt for m in j.mieter), max(1, len(j.mieter))),
     }
 

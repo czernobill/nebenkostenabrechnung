@@ -246,7 +246,7 @@ def vorschlaege(j: Jahr, dokumente: list[Dokument]) -> tuple[list[Vorschlag], li
         for h in d.hinweise:
             if h.startswith("wasser_m3="):
                 z, m3 = j.z("haupt"), float(h.split("=")[1])
-                if z.ende is not None:
+                if z.ende is not None and z.anfang is not None:
                     v = z.ende - z.anfang
                     pruefungen.append((abs(v - m3) <= 2, f"Wasserverbrauch: Rechnung {zahl(m3, 0)} m³, Hauszähler {zahl(v, 1)} m³"))
             else:

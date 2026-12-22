@@ -45,7 +45,7 @@ ul.hinweise li.fehlt{background:var(--fehlt-bg);box-shadow:inset 4px 0 0 var(--f
 </style>
 </head>
 <body><main>
-<div class="kopf"><div><h1>Nebenkosten {{ j.jahr }}</h1><p class="leise">{{ j.objekt.strasse }}, {{ j.objekt.plz_ort }}</p>{% if j.bemerkung %}<p class="leise" style="max-width:62ch">{{ j.bemerkung }}</p>{% endif %}</div>
+<div class="kopf"><div><h1>Nebenkosten {{ j.jahr }}</h1><p class="leise">{{ [j.objekt.strasse, j.objekt.plz_ort]|select|join(", ") }}</p>{% if j.bemerkung %}<p class="leise" style="max-width:62ch">{{ j.bemerkung }}</p>{% endif %}</div>
 <div class="stand"><div>{% if e.ist_entwurf %}<b>Entwurf:</b> {{ fertig }} von {{ noetig }} Angaben sind da{% else %}<b>Alle Angaben sind vollständig</b>{% endif %}</div>
 <div class="spur">{% for n, a, b in stand %}<div style="flex:{{ b }}" title="{{ n }}: {{ a }} von {{ b }}"><i style="width:{{ (a / b * 100)|round(1) }}%"></i></div>{% endfor %}</div>
 <small>{% for n, a, b in stand %}<span>{{ n }} {{ a }}/{{ b }}</span>{% endfor %}</small></div></div>

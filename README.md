@@ -10,14 +10,20 @@ Von Hand: `conda env create -f environment.yml`, dann `conda activate nebenkoste
 
 ## Ablauf pro Jahr
 
-1. **Jahr anlegen** (oben): übernimmt Beträge, Preise, Mieter und Zählerstände des Vorjahres.
-2. **Kosten:** Beträge eintragen oder mit „geprüft“ bestätigen.
-3. **Zähler und Strom:** Endstände und Strompreise eintragen.
-4. **Mieter:** Bei Ein- oder Auszug das Datum ändern, nächsten Mieter hinzufügen, Zwischenablesung eintragen. Die Anzahl der NK-Zahlungen folgt automatisch den bewohnten (auch angefangenen) Monaten und lässt sich danach ändern.
-5. **Belege:** Ordner wählen und Dateien hochladen.
-6. **Abrechnung erstellen:** Word, Excel und HTML landen im Ordner `Ausgabe`. Solange etwas fehlt, heißen sie `…_ENTWURF`.
+Beim Öffnen ist kein Jahr geladen. Auf der Startseite:
 
-Jede Eingabe wird sofort gespeichert.
+- **Jahr hinzufügen:** legt ein leeres Jahr an. Auf Wunsch kommen Haus, Mieter und Verteilerschlüssel aus dem nächstgelegenen Jahr mit, nie aber Beträge, Strompreise oder Zählerstände.
+- **Laden:** öffnet ein gespeichertes Jahr. „Früheren Stand laden“ holt eine mit „Speichern“ angelegte Fassung zurück.
+- **Neu beginnen:** leert die Eingaben eines Jahres. Der bisherige Stand wird vorher gespeichert, Belege bleiben.
+
+Im Jahr:
+
+1. **Unterlagen einlesen:** Rechnungen und Excel-Datei auswählen, Werte prüfen, übernehmen.
+2. **Kosten, Zähler und Strom:** bei Bedarf ergänzen.
+3. **Mieter:** Bei Ein- oder Auszug das Datum ändern, nächsten Mieter hinzufügen. Die Zahl der NK-Zahlungen folgt den bewohnten Monaten.
+4. **Abrechnung erstellen:** Word, Excel und HTML landen im Ordner `Ausgabe`. Solange etwas fehlt, heißen sie `…_ENTWURF`.
+
+Jede Eingabe wird sofort im Jahr gesichert. „Speichern“ legt zusätzlich einen Stand an, zu dem du zurückkehren kannst.
 
 ## Rechnungen auslesen
 
@@ -41,6 +47,7 @@ Abrechnungen/2026/
   abrechnung.json        alle Eingaben (für eine Sicherung den Ordner Abrechnungen kopieren)
   01_Grundsteuer/  03_Versicherungen/  04_Schornsteinfeger/  05_Strom/  MVV/
   alt/                   ersetzte Belege
+  Gespeicherte Staende/  mit „Speichern“ angelegte Fassungen
   Zaehlerstaende/, Sonstiges/   entstehen beim ersten Beleg
   Ausgabe/               erzeugte Dateien
 ```
@@ -59,7 +66,7 @@ Die Ordnernamen stehen in `nebenkosten/modell.py` (`ORDNER`).
 
 ## Persönliche Daten
 
-Diese Dateien enthalten Namen, Adressen, Unterschriften oder Belege und sind per `.gitignore` vom Repository ausgeschlossen: `Abrechnungen/`, `erstdaten/` und `nebenkosten/vorlagen/abrechnung.docx`. Ohne sie startet die Software mit den erfundenen Daten aus `beispiel/`.
+Diese Dateien enthalten Namen, Adressen, Unterschriften oder Belege und sind per `.gitignore` vom Repository ausgeschlossen: `Abrechnungen/`, `erstdaten/` und `nebenkosten/vorlagen/abrechnung.docx`. In `beispiel/` liegt ein erfundenes Jahr, das du auf der Startseite unter „Datei laden“ öffnen kannst.
 
 ## Aufbau
 

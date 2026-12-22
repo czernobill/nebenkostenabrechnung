@@ -89,6 +89,12 @@ def prognose(reihe: Reihe, jahr: int) -> tuple[float, str] | None:
     return round(w + ende[0] - vor[0], 3), f"Prognose ab {datum(d)}"
 
 
+def _wie_vorjahr(reihe: Reihe, jahr: int) -> tuple[float, str] | None:
+    """Nur jährlich abgelesen: derselbe Verbrauch wie im Vorjahr."""
+    a, b = stand_am(reihe, date(jahr - 2, 12, 31)), stand_am(reihe, date(jahr - 1, 12, 31))
+    return (round(2 * b[0] - a[0], 3), "Prognose wie Vorjahr") if a and b and b[0] >= a[0] else None
+
+
 def prognose_haupt(reihen: dict[str, Reihe], jahr: int) -> tuple[float, str] | None:
     """Hauszähler: Hängt seine Ablesung zurück, folgt er den Einzelzählern, die zusammen das ganze Haus abdecken."""
     im_jahr = [x for x in reihen.get("haupt", []) if x[0].year == jahr]
@@ -148,7 +154,12 @@ def plane(j: Jahr, reihen: dict[str, Reihe]) -> list[Aenderung]:
             dazu(z, "ende", date(j.jahr, 12, 31), z.ende, ende)
         elif z.ende is None:
             p = prognose_haupt(reihen, j.jahr) if z.id == "haupt" else None
+            if not p and not prognose(reihe, j.jahr):
+                p = _wie_vorjahr(reihe, j.jahr)
             dazu(z, "prognose", date(j.jahr, 12, 31), z.prognose, p or prognose(reihe, j.jahr))
+    for z in j.zaehler:
+        if z.id == "zirkulation" and z.anfang is None and plan:
+            dazu(z, "anfang", date(j.jahr - 1, 12, 31), None, (0.0, "Jahreswert, zählt ab 0. Endstand bitte eintragen"))
     for tag in _grenzen(j):
         vorhanden = next((a.staende for a in j.zwischenablesungen if a.datum == tag), {})
         for zid in ZAEHLER_MIETER:

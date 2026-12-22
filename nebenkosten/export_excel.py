@@ -86,7 +86,7 @@ def schreibe(j: Jahr, e: Ergebnis, ziel: Path) -> Path:
     b.kopf(["Zähler", "Stand Anfang", "Stand Ende", "Verbrauch", "Verbrauch Vorjahr", "Anmerkung"])
     for z in j.zaehler:
         geschaetzt = z.ende is None
-        n = b.zeile([f"{z.name} ({z.einheit})", z.anfang, endstand(j, z.id), None, z.vorjahr_verbrauch,
+        n = b.zeile([f"{z.name} ({z.einheit})", z.start, endstand(j, z.id), None, z.vorjahr_verbrauch,
                      ("Endstand geschätzt: " + (z.prognose_text or "Vorjahresverbrauch")) if geschaetzt else None],
                     [None] * 5 + [KLEIN], [None, M3, M3, None, M3])
         c = b.ws.cell(n, 4, f"=C{n}-B{n}")

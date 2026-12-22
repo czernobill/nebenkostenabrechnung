@@ -77,11 +77,15 @@ class Zaehler(Basis):
     name: str
     einheit: str = "m³"
     gruppe: Literal["wasser", "strom", "waerme"] = "wasser"
-    anfang: float = 0
+    anfang: float | None = None  # None: noch nicht eingetragen
     ende: float | None = None
     vorjahr_verbrauch: float | None = None
     prognose: float | None = None  # geschätzter Endstand, bis der echte vorliegt
     prognose_text: str = ""
+
+    @property
+    def start(self) -> float:
+        return self.anfang or 0.0
 
 
 class Strom(Basis):

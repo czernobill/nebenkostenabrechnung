@@ -11,7 +11,9 @@ from nebenkosten import ausgabe  # noqa: E402
 from nebenkosten.format import lies_zahl, runde, zahl  # noqa: E402
 from nebenkosten.modell import Jahr, Mieter, Zwischenablesung  # noqa: E402
 from nebenkosten.rechner import ZAEHLER_MIETER, berechne, bewohnte_monate, gradtage  # noqa: E402
-from nebenkosten.speicher import BEISPIEL, ERSTDATEN, Ablage, folgejahr  # noqa: E402
+from nebenkosten.speicher import WURZEL, Ablage, leeres_jahr  # noqa: E402
+
+ERSTDATEN, BEISPIEL = WURZEL / "erstdaten", WURZEL / "beispiel"
 
 EIGENE = (ERSTDATEN / "2025.json").exists()
 nur_eigene = pytest.mark.skipif(not EIGENE, reason="eigene Erstdaten liegen nicht im Repository")
@@ -24,12 +26,16 @@ def j25():
 
 @pytest.fixture
 def j26(j25):
-    j = folgejahr(j25)
-    for z in j.zaehler:
-        z.ende = z.anfang + (z.vorjahr_verbrauch or 0)
-    for k in j.kosten:
-        k.bestaetigt = True
-    j.strom.bestaetigt = j.mieter[0].bestaetigt = True
+    """Vollständiges Folgejahr mit denselben Kosten und Verbräuchen."""
+    j, e = leeres_jahr(2026, j25), berechne(j25)
+    for k, alt in zip(j.kosten, j25.kosten):
+        k.betrag, k.vorjahr, k.bestaetigt = alt.betrag, e.kosten[k.id], True
+    for z, alt in zip(j.zaehler, j25.zaehler):
+        v = alt.ende - alt.anfang
+        z.anfang, z.vorjahr_verbrauch = (0 if z.id == "zirkulation" else alt.ende), v
+        z.ende = z.anfang + v
+    j.strom = j25.strom.model_copy()
+    j.mieter[0].bestaetigt = True
     return j
 
 
@@ -42,17 +48,40 @@ def test_2025_auf_den_cent_wie_verschickt(j25):
     assert (m.summe, m.saldo) == (1843.56, 556.44)
 
 
-@nur_eigene
-def test_folgejahr_uebernimmt_vorjahreswerte(j25):
-    j = folgejahr(j25)
-    assert j.z("haupt").anfang == 574.67 and j.z("haupt").ende is None
-    assert j.kosten[0].betrag == 929.03 and not j.kosten[0].bestaetigt
-    schluessel = {k.id: k.schluessel for k in j.kosten}
-    assert schluessel["niederschlagswasser"] == schluessel["schmutzwasser"] == "flaeche"
-    assert schluessel["trinkwasser"] == "wasser"
-    assert not j.regeln.prozente_runden
-    assert j.z("kw_eg").vorjahr_verbrauch == 25.436
-    assert berechne(j).ist_entwurf
+def test_neues_jahr_ist_leer(j25):
+    j = leeres_jahr(2026, j25)
+    assert all(k.betrag is None and k.vorjahr is None and k.rechnungsdatum is None for k in j.kosten)
+    assert all(z.anfang is None and z.ende is None and z.prognose is None for z in j.zaehler)
+    assert j.strom.arbeitspreis_netto == j.strom.gesamt_kwh == 0 and not j.belege and not j.zwischenablesungen
+    assert j.objekt.wohnflaeche == j25.objekt.wohnflaeche and j.mieter[0].name == j25.mieter[0].name and not j.mieter[0].bestaetigt
+    assert not j.regeln.prozente_runden and next(k for k in j.kosten if k.id == "niederschlagswasser").schluessel == "flaeche"
+    e = berechne(j)
+    assert e.ist_entwurf and e.kosten["heizung"] == 0
+    leer = leeres_jahr(2030)
+    assert not leer.mieter and berechne(leer).ist_entwurf
+
+
+def test_jahre_getrennt_speichern_und_laden(tmp_path, j25):
+    a = Ablage(tmp_path)
+    assert a.jahre() == []
+    a.speichern(j25)
+    a.jahr_anlegen(2026, a.quelle_fuer(2026))
+    a.jahr_anlegen(2024, a.quelle_fuer(2024))
+    assert a.jahre() == [2024, 2025, 2026]
+    with pytest.raises(FileExistsError):
+        a.jahr_anlegen(2026)
+    j = a.laden(2025)
+    stand = a.stand_sichern(j)
+    j.kosten[0].betrag = 1
+    a.speichern(j)
+    assert a.stand_laden(stand.read_text(encoding="utf-8")).kosten[0].betrag == j25.kosten[0].betrag
+    assert len(a.staende(2025)) == 2  # der überschriebene Stand ist gesichert
+    (tmp_path / "2025" / "MVV" / "r.pdf").write_bytes(b"1")
+    neu = a.neu_beginnen(2025)
+    assert neu.kosten[0].betrag is None and neu.mieter[0] == j25.mieter[0] and (tmp_path / "2025" / "MVV" / "r.pdf").exists()
+    j = a.laden(2026)
+    a.vorjahr_eintragen(j)
+    assert j.kosten[0].vorjahr is None and j.kosten[0].betrag is None
 
 
 @nur_eigene
@@ -121,10 +150,10 @@ def test_gradtage_und_zahlen():
         lies_zahl("abc")
 
 
-def test_ablage_belege_und_ausgabe(tmp_path):
+def test_ablage_belege_und_ausgabe(tmp_path, j25):
     a = Ablage(tmp_path)
-    a.erstdaten_uebernehmen()
-    j = a.neues_jahr(2026)
+    a.speichern(j25)
+    j = a.jahr_anlegen(2026, j25)
     assert (tmp_path / "2026" / "03_Versicherungen").is_dir()
     assert not list((tmp_path / "2026").glob("02_*"))
     b1 = a.beleg_ablegen(j, "C:\\x\\Bescheid.pdf", b"1", "01_Grundsteuer")
@@ -170,11 +199,11 @@ def test_zaehlerimport_grenzen_prognose_und_handwerte(j26):
     assert zi._datum("31.11.26") == date(2026, 11, 30) and zi._datum("??") is None
 
 
-def test_gleichzeitige_aenderung_wird_nicht_ueberschrieben(tmp_path):
+def test_gleichzeitige_aenderung_wird_nicht_ueberschrieben(tmp_path, j25):
     import os
     from nebenkosten.speicher import Konflikt
     a = Ablage(tmp_path)
-    a.erstdaten_uebernehmen()
+    a.speichern(j25)
     x, y = a.laden(2025), a.laden(2025)
     y.bemerkung = "neu"
     a.speichern(y)

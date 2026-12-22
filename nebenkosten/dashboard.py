@@ -89,7 +89,7 @@ def html(j: Jahr, e: Ergebnis, vorjahr: Jahr | None = None, eingebettet: bool = 
                 for stufe in ("fehlt", "warnung", "info") for h in e.hinweise if h.stufe == stufe]
     stand = fortschritt(j)
     return _env.get_template("dashboard.html").render(
-        j=j, e=e, vor=vor, balken=_balken(j, e, vor), haus=_haus(e), zeit=_zeitleiste(j, e), hinweise=hinweise,
+        eingelesen=bool(e.kosten.get("heizung") or any(k.betrag for k in j.kosten)), j=j, e=e, vor=vor, balken=_balken(j, e, vor), haus=_haus(e), zeit=_zeitleiste(j, e), hinweise=hinweise,
         vergleich=[vorjahresvergleich(e, m, vor) if vor else {} for m in e.mieter],
         stand=[(REITER[k], *v) for k, v in stand.items()], fertig=sum(v[0] for v in stand.values()), noetig=sum(v[1] for v in stand.values()),
         bereiche=bereiche, belege=dict(sorted(belege.items())), eingebettet=eingebettet,

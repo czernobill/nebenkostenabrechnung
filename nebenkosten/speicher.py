@@ -7,13 +7,15 @@ import shutil
 from datetime import date, timedelta
 from pathlib import Path
 
+from . import vorgaben as vg
 from .modell import ORDNER, ORDNER_BEI_BEDARF, Beleg, Jahr, Regeln, Zaehler
 from .rechner import berechne
 
 WURZEL = Path(__file__).resolve().parent.parent
 STRUKTUR = Path(__file__).parent / "vorlagen" / "struktur.json"
 DATEI = "abrechnung.json"
-ALTE_STAENDE = "Gespeicherte Staende"  # von früheren Versionen angelegt
+BENANNT = "Gespeicherte Staende"  # Ordner für Speicherungen mit eigenem Namen
+STANDARD = "Standard"  # Anzeigename der Datei ohne eigenen Namen
 
 
 class Konflikt(Exception):
@@ -21,27 +23,41 @@ class Konflikt(Exception):
 
 
 class Ablage:
-    """Ein Ordner je Jahr: <wurzel>/<Jahr>/{abrechnung.json, 01_Grundsteuer, …, Ausgabe}."""
+    """Ein Ordner je Jahr: <wurzel>/<Jahr>/{abrechnung.json, Gespeicherte Staende, 01_Grundsteuer, …, Ausgabe}."""
 
     def __init__(self, wurzel: Path | None = None):
         self.wurzel = Path(wurzel) if wurzel else WURZEL / "Abrechnungen"
         self.wurzel.mkdir(parents=True, exist_ok=True)
+        self.aktiv: dict[int, str] = {}  # zuletzt geladene oder gespeicherte Speicherung je Jahr
 
     def ordner(self, jahr: int) -> Path:
         return self.wurzel / str(jahr)
 
-    def jahre(self) -> list[int]:
-        return sorted(int(p.parent.name) for p in self.wurzel.glob(f"*/{DATEI}") if p.parent.name.isdigit())
+    def datei(self, jahr: int, name: str = "") -> Path:
+        return self.ordner(jahr) / BENANNT / f"{name}.json" if name else self.ordner(jahr) / DATEI
 
-    def laden(self, jahr: int) -> Jahr:
-        datei = self.ordner(jahr) / DATEI
+    def speicherungen(self, jahr: int) -> list[str]:
+        """Namen aller Speicherungen, die neueste zuerst. Leer steht für die Standarddatei."""
+        dateien = [p for p in [self.datei(jahr), *(self.ordner(jahr) / BENANNT).glob("*.json")] if p.is_file()]
+        dateien.sort(key=lambda p: p.stat().st_mtime_ns, reverse=True)
+        return ["" if p.parent.name != BENANNT else p.stem for p in dateien]
+
+    def jahre(self) -> list[int]:
+        return sorted(int(p.name) for p in self.wurzel.iterdir() if p.name.isdigit() and p.is_dir() and self.speicherungen(int(p.name)))
+
+    def laden(self, jahr: int, name: str | None = None) -> Jahr:
+        """Bestimmte Speicherung, sonst die zuletzt benutzte, sonst die neueste."""
+        if name is None:
+            da = self.speicherungen(jahr)
+            name = self.aktiv.get(jahr) if self.aktiv.get(jahr) in da else da[0] if da else ""
+        datei = self.datei(jahr, name)
         stand = datei.stat().st_mtime_ns
         j = Jahr.model_validate_json(datei.read_text(encoding="utf-8"))
-        j._stand = stand
+        j._stand, j._name = stand, name
         return j
 
     def pruefe_stand(self, j: Jahr) -> None:
-        datei = self.ordner(j.jahr) / DATEI
+        datei = self.datei(j.jahr, j._name)
         if j._stand is not None and datei.exists() and datei.stat().st_mtime_ns != j._stand:
             raise Konflikt(f"{j.jahr} wurde inzwischen an anderer Stelle geändert.")
 
@@ -49,12 +65,14 @@ class Ablage:
         if not ueberschreiben:
             self.pruefe_stand(j)
         self.ordner_anlegen(j.jahr)
-        ziel = self.ordner(j.jahr) / DATEI
+        ziel = self.datei(j.jahr, j._name)
+        ziel.parent.mkdir(exist_ok=True)
         # Erst daneben schreiben, dann tauschen: Ein Absturz zerstört nie die alte Datei.
-        tmp = ziel.with_suffix(".tmp")
+        tmp = ziel.with_name(ziel.name + ".tmp")
         tmp.write_text(j.model_dump_json(indent=2), encoding="utf-8")
         os.replace(tmp, ziel)
         j._stand = ziel.stat().st_mtime_ns
+        self.aktiv[j.jahr] = j._name
 
     def ordner_anlegen(self, jahr: int) -> None:
         for name in [*ORDNER, "Ausgabe"]:
@@ -66,11 +84,13 @@ class Ablage:
         jahre = [y for y in self.jahre() if y != jahr]
         return self.laden(min(jahre, key=lambda y: (abs(y - jahr), y > jahr))) if jahre else None
 
-    def loeschen(self, jahr: int) -> None:
-        """Gespeichertes Jahr endgültig löschen. Belege und erzeugte Dateien bleiben im Ordner."""
+    def loeschen(self, jahr: int, name: str | None = None) -> None:
+        """Eine Speicherung oder das ganze Jahr endgültig löschen. Belege und erzeugte Dateien bleiben im Ordner."""
         ordner = self.ordner(jahr)
-        for f in [ordner / DATEI, *(ordner / ALTE_STAENDE).glob("*.json")]:
-            f.unlink(missing_ok=True)
+        for n in self.speicherungen(jahr) if name is None else [name]:
+            self.datei(jahr, n).unlink(missing_ok=True)
+        if self.speicherungen(jahr):
+            return
         # Leere Unterordner aufräumen; rmdir entfernt nie einen Ordner mit Inhalt
         for p in [*(x for x in ordner.iterdir() if x.is_dir()), ordner] if ordner.is_dir() else []:
             if not any(p.iterdir()):
@@ -149,19 +169,29 @@ class Werkbank:
 
     def oeffnen(self, jahr: int) -> Jahr:
         """Bereits geöffnetes Jahr mit allen Änderungen, sonst der gespeicherte Stand."""
-        datei = self.ablage.ordner(jahr) / DATEI
-        if jahr in self._offen and not self.ungespeichert(jahr) and datei.exists() and datei.stat().st_mtime_ns != self._offen[jahr]._stand:
-            self.verwerfen(jahr)  # keine eigenen Änderungen, aber die Datei ist neuer
+        if jahr in self._offen and not self.ungespeichert(jahr):
+            j = self._offen[jahr]
+            datei = self.ablage.datei(jahr, j._name)
+            if datei.exists() and datei.stat().st_mtime_ns != j._stand:
+                self.laden(jahr, j._name)  # keine eigenen Änderungen, aber die Datei ist neuer
         if jahr not in self._offen:
-            j = self.ablage.laden(jahr)
-            self._offen[jahr], self._gespeichert[jahr] = j, _inhalt(j)
+            self.laden(jahr)
         self._vorbereiten(self._offen[jahr])
         return self._offen[jahr]
 
-    def einlegen(self, j: Jahr) -> None:
+    def laden(self, jahr: int, name: str | None = None) -> None:
+        """Gespeicherten Stand öffnen. Ungespeicherte Änderungen an diesem Jahr gehen verloren."""
+        j = self.ablage.laden(jahr, name)
+        self._offen[jahr], self._gespeichert[jahr] = j, _inhalt(j)
+        self.ablage.aktiv[jahr] = j._name
+
+    def name(self, jahr: int) -> str:
+        return self._offen[jahr]._name if jahr in self._offen else ""
+
+    def einlegen(self, j: Jahr, name: str = "") -> None:
         """Neues, geleertes oder aus einer Datei geladenes Jahr, das noch nicht gespeichert ist."""
-        datei = self.ablage.ordner(j.jahr) / DATEI
-        j._stand = datei.stat().st_mtime_ns if datei.exists() else None
+        datei = self.ablage.datei(j.jahr, name)
+        j._name, j._stand = name, datei.stat().st_mtime_ns if datei.exists() else None
         self._vorbereiten(j)
         self._offen[j.jahr], self._gespeichert[j.jahr] = j, None
 
@@ -179,13 +209,37 @@ class Werkbank:
         self.ablage.speichern(self._offen[jahr], ueberschreiben)
         self._gespeichert[jahr] = _inhalt(self._offen[jahr])
 
+    def speichern_unter(self, jahr: int, name: str) -> None:
+        """Unter einem neuen Namen speichern und damit weiterarbeiten. Die bisherige Speicherung bleibt, wie sie ist."""
+        j = self._offen[jahr]
+        vorher = j._name, j._stand
+        j._name = name
+        try:
+            self.speichern(jahr, ueberschreiben=True)
+        except OSError:
+            j._name, j._stand = vorher
+            raise
+
     def verwerfen(self, jahr: int) -> None:
         self._offen.pop(jahr, None)
         self._gespeichert.pop(jahr, None)
 
-    def loeschen(self, jahr: int) -> None:
-        self.verwerfen(jahr)
-        self.ablage.loeschen(jahr)
+    def loeschen(self, jahr: int, name: str | None = None) -> None:
+        self.ablage.loeschen(jahr, name)
+        if name is None or self.name(jahr) == name:
+            self.verwerfen(jahr)
+
+
+def speichername(text: str, vorhanden: list[str]) -> str:
+    """Eingegebener Name als Dateiname. Groß- und Kleinschreibung richtet sich nach einer vorhandenen Speicherung."""
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", text).strip(" .")[:80].strip(" .")
+    if not name:
+        raise ValueError("Bitte einen Namen eingeben.")
+    if re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", name):
+        raise ValueError("Diesen Namen erlaubt Windows nicht.")
+    if name.casefold() == STANDARD.casefold():
+        return ""
+    return next((v for v in vorhanden if v.casefold() == name.casefold()), name)
 
 
 def sauberer_name(name: str) -> str:
@@ -201,7 +255,28 @@ def _freier_name(ordner: Path, name: str) -> Path:
     return ziel
 
 
-def leeres_jahr(jahr: int, quelle: Jahr | None = None) -> Jahr:
+def leeres_jahr(jahr: int, quelle: Jahr | None = None, vorgaben: dict | None = None) -> Jahr:
+    """Neues Jahr. Haus und Mieter kommen aus den persönlichen Vorgaben, sofern es welche gibt."""
+    j = _aus_quelle(jahr, quelle)
+    if not vorgaben:
+        return j
+    selbes = quelle is not None and quelle.jahr == jahr  # „Neu beginnen“ behält eigene Eingaben
+    if not (selbes and j.objekt.vermieter):
+        j.objekt, j.objekt_folgejahr = vg.objekt(vorgaben, jahr), {}
+    if not (selbes and j.mieter):
+        j.mieter = vg.mieter(vorgaben, jahr)
+    if not selbes:
+        nach = quelle.jahr if quelle and quelle.jahr < jahr else None
+        schluessel = vg.stufe(vorgaben.get("schluessel", {}), jahr, nach)
+        for k in j.kosten:
+            k.schluessel = schluessel.get(k.id, k.schluessel)
+        for feld, wert in vg.stufe(vorgaben.get("regeln", {}), jahr, nach).items():
+            setattr(j.regeln, feld, wert)
+    j.zaehlerdatei = j.zaehlerdatei or vorgaben.get("zaehlerdatei", "")
+    return j
+
+
+def _aus_quelle(jahr: int, quelle: Jahr | None) -> Jahr:
     """Neues Jahr ohne Werte aus Rechnungen und Ablesungen.
 
     Aus ``quelle`` kommt nur, was in keinem Beleg steht: Haus, Mieter, Kostenarten mit Schlüssel und Rechenregeln.

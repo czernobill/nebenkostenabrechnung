@@ -257,15 +257,6 @@
       "vorjahr_verbrauch": null
     },
     {
-      "id": "zirkulation",
-      "name": "Zirkulation (Jahresverbrauch)",
-      "einheit": "kWh",
-      "gruppe": "strom",
-      "anfang": 0,
-      "ende": 50,
-      "vorjahr_verbrauch": null
-    },
-    {
       "id": "wmz_eg",
       "name": "Wärmemenge EG",
       "einheit": "MWh",

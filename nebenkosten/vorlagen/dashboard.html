@@ -56,7 +56,7 @@ ul.hinweise li.fehlt{background:var(--fehlt-bg);box-shadow:inset 4px 0 0 var(--f
 {% for m in e.mieter %}<div class="mieter"><div><div class="name">{{ m.mieter.name }}</div><span>{{ m.tage }} Tage, {{ m.mieter.personen|zahl(1, False) }} {{ "Person" if m.mieter.personen == 1 else "Personen" }}</span></div>
 <div><span>Nebenkosten</span><b>{{ m.summe|euro }}</b></div><div><span>Vorauszahlung</span><b>{{ m.mieter.vorauszahlung|euro }}</b></div>
 <div><span>Kosten pro Monat</span><b>{{ (m.summe / m.tage * e.tage / 12)|euro }}</b><span>gezahlt: {{ m.mieter.vorauszahlung_monat|euro }}</span></div>
-<div class="saldo {{ 'plus' if m.saldo >= 0 else 'minus' }}"><span>{{ "Rückerstattung" if m.saldo >= 0 else "Nachforderung" }}</span><b class="ziffer">{{ m.saldo|abs|euro }}</b></div></div>{% endfor %}
+{% if eingelesen %}<div class="saldo {{ 'plus' if m.saldo >= 0 else 'minus' }}"><span>{{ "Rückerstattung" if m.saldo >= 0 else "Nachforderung" }}</span><b class="ziffer">{{ m.saldo|abs|euro }}</b></div>{% else %}<div class="saldo"><span>Ergebnis</span><b style="font-size:16px">noch keine Kosten eingelesen</b></div>{% endif %}</div>{% endfor %}
 </section>
 
 <section><h2>{% if hinweise|rejectattr("stufe", "equalto", "info")|list %}Das ist noch zu tun{% else %}Hinweise{% endif %}</h2>

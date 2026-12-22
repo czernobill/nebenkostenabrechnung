@@ -156,7 +156,16 @@ class Jahr(Basis):
     regeln: Regeln = Field(default_factory=Regeln)
     belege: list[Beleg] = Field(default_factory=list)
     erstellt_am: date | None = None
+    _name: str = PrivateAttr(default="")  # Name der Speicherung, leer für die Standarddatei
     _stand: int | None = PrivateAttr(default=None)  # Änderungszeit der geladenen Datei
+
+    @model_validator(mode="before")
+    @classmethod
+    def _alte_zaehler(cls, daten):
+        """Ältere Dateien enthalten den Zähler „Zirkulation“, den es nicht mehr gibt."""
+        if isinstance(daten, dict) and "zaehler" in daten:
+            daten = {**daten, "zaehler": [z for z in daten["zaehler"] if not (isinstance(z, dict) and z.get("id") == "zirkulation")]}
+        return daten
 
     def z(self, zid: str) -> Zaehler:
         for z in self.zaehler:

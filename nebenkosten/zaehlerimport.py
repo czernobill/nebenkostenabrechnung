@@ -166,9 +166,6 @@ def plane(j: Jahr, reihen: dict[str, Reihe]) -> list[Aenderung]:
             if not p and not prognose(reihe, j.jahr):
                 p = _wie_vorjahr(reihe, j.jahr)
             dazu(z, "prognose", date(j.jahr, 12, 31), z.prognose, p or prognose(reihe, j.jahr))
-    for z in j.zaehler:
-        if z.id == "zirkulation" and z.anfang is None and plan:
-            dazu(z, "anfang", date(j.jahr - 1, 12, 31), None, (0.0, "Jahreswert, zählt ab 0. Endstand bitte eintragen"))
     for tag in _grenzen(j):
         vorhanden = next((a.staende for a in j.zwischenablesungen if a.datum == tag), {})
         for zid in ZAEHLER_MIETER:

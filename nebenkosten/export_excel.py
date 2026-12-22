@@ -135,7 +135,7 @@ def schreibe(j: Jahr, e: Ergebnis, ziel: Path) -> Path:
     b = Blatt(wb, "Heizung", [42, 16, 70], "Heizung und Warmwasser")
     b.kopf(["Schritt", "Ergebnis", "Rechenweg"])
     if r.allgemeinstrom_aus_wago:
-        rechnung("kwh", "Strom für Heizung + Warmwasser (kWh)", f"={A['v_shelly']}+{A['v_zirkulation']}", M3, "Wärmepumpe (Shelly) + Zirkulation")
+        rechnung("kwh", "Strom für Heizung + Warmwasser (kWh)", f"={A['v_shelly']}", M3, "Wärmepumpe (Shelly)")
     else:
         rechnung("kwh", "Strom für Heizung + Warmwasser (kWh)", f"={A['v_wago']}", M3, "WAGO-Zähler: Endstand − Anfangsstand")
     if r.grundpreis_anteilig:

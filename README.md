@@ -12,8 +12,10 @@ Von Hand: `conda env create -f environment.yml`, dann `conda activate nebenkoste
 
 Beim Öffnen ist kein Jahr geladen. Auf der Startseite:
 
-- **Jahr hinzufügen:** legt ein leeres Jahr an. Auf Wunsch kommen Haus, Mieter und Verteilerschlüssel aus dem nächstgelegenen Jahr mit, nie aber Beträge, Strompreise oder Zählerstände.
-- **Laden:** öffnet ein gespeichertes Jahr.
+- **Vorgaben:** Vermieter, Haus und Mieter neuer Jahre kommen aus `erstdaten/vorgaben.json` (privat). Ändern: im Reiter „Mieter“ mit „Angaben als Vorgabe merken“.
+- **Jahr hinzufügen:** legt ein Jahr ohne Rechnungs- und Zählerwerte an. Ohne Vorgaben kommen auf Wunsch Haus, Mieter und Verteilerschlüssel aus dem nächstgelegenen Jahr mit, nie aber Beträge, Strompreise oder Zählerstände.
+- **Speichern unter:** legt eine weitere Speicherung mit eigenem Namen an, z. B. „Verschickt“ und „Korrektur“. Danach arbeitest du in der neuen weiter. Alle Speicherungen eines Jahres teilen sich die Belegordner.
+- **Laden:** öffnet eine Speicherung, auf der Startseite oder oben im Auswahlfeld „Speicherung“. Der Vorjahresvergleich nutzt die zuletzt geladene, nach einem Neustart die neueste.
 - **Neu beginnen:** leert Beträge, Preise und Zählerstände. Der gespeicherte Stand bleibt, bis du speicherst.
 - **Mülltonne:** löscht ein Jahr endgültig. Belege und erzeugte Dateien bleiben im Ordner.
 - **Datei laden:** öffnet eine `abrechnung.json`, zum Beispiel aus einer Sicherung.

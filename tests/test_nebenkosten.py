@@ -32,7 +32,7 @@ def j26(j25):
         k.betrag, k.vorjahr, k.bestaetigt = alt.betrag, e.kosten[k.id], True
     for z, alt in zip(j.zaehler, j25.zaehler):
         v = alt.ende - alt.anfang
-        z.anfang, z.vorjahr_verbrauch = (0 if z.id == "zirkulation" else alt.ende), v
+        z.anfang, z.vorjahr_verbrauch = alt.ende, v
         z.ende = z.anfang + v
     j.strom = j25.strom.model_copy()
     j.mieter[0].bestaetigt = True
@@ -353,3 +353,80 @@ def test_import_fuehrt_mehrere_blaetter_zusammen(tmp_path):
     assert [w for _, w in r] == [5, 15, 17, 17.5]
     assert zi.stand_am(r, date(2026, 3, 31)) == (17, "abgelesen 31.03.2026")
     assert zi._wie_vorjahr(r, 2026)[0] == pytest.approx(17.5 + 10 * 245 / 365, abs=0.001)
+
+
+VORGABEN = {
+    "objekt": {"2025": {"vermieter": "V", "personen_vermieter": 3}, "2026": {"personen_vermieter": 4}},
+    "mieter": [{"name": "A", "von": None, "bis": "2026-03-31", "werte": {"2025": {"strasse": "S", "personen": 1}, "2026": {"personen": 2}}},
+               {"name": "B", "von": "2026-05-01", "bis": None, "werte": {"2026": {"vorauszahlung_monat": 200}}}],
+    "schluessel": {"2025": {"schmutzwasser": "wasser"}, "2026": {"schmutzwasser": "flaeche"}},
+}
+
+
+def test_vorgaben_fuellen_haus_und_mieter(j25):
+    zeit = lambda j: [(m.name, m.von.isoformat()[5:], m.bis.isoformat()[5:], m.monate, m.personen) for m in j.mieter]
+    schluessel = lambda j: next(k.schluessel for k in j.kosten if k.id == "schmutzwasser")
+    for quelle in (None, j25):
+        assert zeit(leeres_jahr(2024, quelle, VORGABEN)) == [("A", "01-01", "12-31", 12, 1)]
+        j = leeres_jahr(2026, quelle, VORGABEN)
+        assert zeit(j) == [("A", "01-01", "03-31", 3, 2), ("B", "05-01", "12-31", 8, 1)]
+        assert j.mieter[0].strasse == "S" and (j.objekt.vermieter, j.objekt.personen_vermieter) == ("V", 4) and schluessel(j) == "flaeche"
+        j = leeres_jahr(2027, quelle, VORGABEN)
+        assert zeit(j) == [("B", "01-01", "12-31", 12, 1)] and not j.mieter[0].bestaetigt
+    assert schluessel(leeres_jahr(2025, None, VORGABEN)) == "wasser"
+
+
+def test_vorgaben_merken_und_einsetzen(tmp_path):
+    import json
+    from nebenkosten import vorgaben as vg
+    datei = tmp_path / "v.json"
+    datei.write_text(json.dumps(VORGABEN), encoding="utf-8")
+    j = leeres_jahr(2028, None, vg.lies(datei))
+    j.mieter[0].bis = date(2028, 6, 30)
+    j.mieter.append(Mieter(name="C", von=date(2028, 7, 1), bis=date(2028, 12, 31), personen=3))
+    j.objekt.telefon = "1"
+    vg.merken(j, datei)
+    v = vg.lies(datei)
+    assert [m.name for m in vg.mieter(v, 2027)] == ["B"] and [m.name for m in vg.mieter(v, 2029)] == ["C"]
+    assert [(m.name, m.von, m.bis, m.monate, m.personen) for m in vg.mieter(v, 2028)] == [("B", date(2028, 1, 1), date(2028, 6, 30), 6, 1), ("C", date(2028, 7, 1), date(2028, 12, 31), 6, 3)]
+    assert vg.objekt(v, 2029).telefon == "1" and vg.objekt(v, 2027).telefon == ""
+    alt = leeres_jahr(2025)
+    alt.mieter = [Mieter(name="a", strasse="falsch", von=date(2025, 1, 1), bis=date(2025, 12, 31), personen=5, vorauszahlung_monat=220)]
+    vg.einsetzen(alt, v)
+    assert (alt.mieter[0].strasse, alt.mieter[0].personen, alt.mieter[0].vorauszahlung_monat) == ("S", 5, 220)
+
+
+def test_alter_zaehler_zirkulation_entfaellt(j25):
+    import json
+    roh = json.loads(j25.model_dump_json())
+    roh["zaehler"].append({"id": "zirkulation", "name": "Zirkulation", "einheit": "kWh", "gruppe": "strom", "anfang": 0, "ende": 50})
+    j = Jahr.model_validate(roh)
+    assert len(j.zaehler) == len(j25.zaehler) and berechne(j).mieter[0].saldo == berechne(j25).mieter[0].saldo
+
+
+def test_speichern_unter_eigenem_namen(tmp_path, j25):
+    from nebenkosten.speicher import speichername
+    a = Ablage(tmp_path)
+    w = Werkbank(a)
+    w.einlegen(j25)
+    w.speichern(2025)
+    w.oeffnen(2025).kosten[0].betrag = 1
+    w.speichern_unter(2025, "Korrektur")
+    assert w.name(2025) == "Korrektur" and not w.ungespeichert(2025) and set(a.speicherungen(2025)) == {"", "Korrektur"}
+    w.oeffnen(2025).kosten[0].betrag = 2
+    w.speichern(2025)
+    assert a.laden(2025, "").kosten[0].betrag == 929.03 or not EIGENE
+    assert a.laden(2025, "").kosten[0].betrag != 2 and a.laden(2025, "Korrektur").kosten[0].betrag == 2
+    # Der Vorjahresvergleich folgt der geladenen Speicherung
+    vj = lambda: (w.einlegen(leeres_jahr(2026)), w.oeffnen(2026).kosten[0].vorjahr)[1]
+    assert vj() == 2
+    w.laden(2025, "")
+    assert vj() != 2 and w.oeffnen(2025).kosten[0].betrag != 2
+    w.loeschen(2025, "")
+    assert a.speicherungen(2025) == ["Korrektur"] and a.jahre() == [2025] and w.oeffnen(2025).kosten[0].betrag == 2
+    w.loeschen(2025)
+    assert a.jahre() == []
+    assert speichername("standard", []) == "" and speichername("KORREKTUR", ["Korrektur"]) == "Korrektur" and speichername("a/b: c?", []) == "a-b- c-"
+    for falsch in (" . ", "CON"):
+        with pytest.raises(ValueError):
+            speichername(falsch, [])

@@ -13,11 +13,11 @@ from pathlib import Path
 from fastapi.responses import HTMLResponse
 from nicegui import app, ui
 
-from . import ausgabe, dashboard, erkennung, zaehlerimport
+from . import ausgabe, dashboard, erkennung, zaehlerimport, vorgaben
 from .format import datum, euro, lies_zahl, zahl
 from .modell import ORDNER, ORDNER_BEI_BEDARF, SCHLUESSEL_TEXT, Jahr, Kostenart, Mieter, Zwischenablesung
 from .rechner import REGEL_TEXT, ZAEHLER_MIETER, fortschritt, Vergleich, berechne, bewohnte_monate, endstand, regelvergleich, sichtbare_regeln
-from .speicher import Ablage, Konflikt, Werkbank, leeres_jahr
+from .speicher import STANDARD, Ablage, Konflikt, Werkbank, leeres_jahr, speichername
 
 ablage: Ablage
 werkbank: Werkbank
@@ -393,6 +393,18 @@ class Seite:
                     self.textfeld("Anrede im Brief", m, "anrede", "w-48")
                     self.textfeld("Straße", m, "strasse")
                     self.textfeld("PLZ und Ort", m, "plz_ort")
+
+                    def weg(m=m):
+                        j.mieter = [x for x in j.mieter if x is not m]
+                        self.geaendert()
+                        self.mieter.refresh()
+                    with ui.dialog() as frage, ui.card():
+                        ui.label(f"{m.name} aus {j.jahr} entfernen?")
+                        with ui.row():
+                            ui.button("Entfernen", on_click=lambda f=frage, w=weg: (f.close(), w()))
+                            ui.button("Abbrechen", on_click=frage.close).props("flat")
+                    ui.space()
+                    ui.button(icon="delete", on_click=frage.open).props('flat round aria-label="Mieter entfernen"').tooltip("Mieter entfernen")
                 with ui.row().classes("items-center gap-3"):
                     self.datumsfeld("Mietbeginn", m, "von", danach=zeitraum)
                     self.datumsfeld("Mietende", m, "bis", danach=zeitraum)
@@ -402,17 +414,6 @@ class Seite:
                     anzahl = self.zahlfeld("Anzahl NK-Zahlungen", m, "monate", stellen=1, breite="w-44", danach=ok)
                     self.folge(anzahl, lambda f=anzahl, m=m: f.set_value(zahl(m.monate, 1, False)))
                     self.haken(m)
-
-                    def weg(m=m):
-                        j.mieter.remove(m)
-                        self.geaendert()
-                        self.mieter.refresh()
-                    with ui.dialog() as frage, ui.card():
-                        ui.label(f"{m.name} aus {j.jahr} entfernen?")
-                        with ui.row():
-                            ui.button("Entfernen", on_click=lambda f=frage, w=weg: (f.close(), w()))
-                            ui.button("Abbrechen", on_click=frage.close).props("flat")
-                    ui.button("Entfernen", on_click=frage.open).props("flat")
             self.markiere(karte, f"mieter:{i}")
 
         def dazu():
@@ -438,10 +439,11 @@ class Seite:
                         self.zahlfeld(z.name, a.staende, zid, stellen=3, einheit=z.einheit, leer_ok=True, breite="w-44")
 
                     def weg(a=a):
-                        j.zwischenablesungen.remove(a)
+                        j.zwischenablesungen = [x for x in j.zwischenablesungen if x is not a]
                         self.geaendert()
                         self.mieter.refresh()
-                    ui.button("Entfernen", on_click=weg).props("flat")
+                    ui.space()
+                    ui.button(icon="delete", on_click=weg).props('flat round aria-label="Zwischenablesung löschen"').tooltip("Zwischenablesung löschen")
             self.markiere(karte, f"zwischen:{i}")
 
         def ablesung():
@@ -456,6 +458,22 @@ class Seite:
         with ui.column().classes("nk-block") as haus:
             self._haus(o)
         self.markiere(haus, "haus")
+
+        def einsetzen():
+            vorgaben.einsetzen(j, vorgaben.lies())
+            self.geaendert()
+            self.mieter.refresh()
+            ui.notify("Haus und Mieter sind mit den Vorgaben gefüllt. Bitte noch speichern.")
+
+        def merken():
+            vorgaben.merken(j)
+            self.mieter.refresh()
+            ui.notify(f"Gemerkt. Neue Jahre ab {j.jahr} starten mit diesen Angaben.")
+        self.titel("Vorgaben für neue Jahre", "Neue Jahre starten mit deinen gemerkten Angaben zu Vermieter, Haus und Mietern. Nach einem Umzug oder Mieterwechsel hier neu merken.")
+        with ui.row().classes("items-center gap-3"):
+            if vorgaben.lies():
+                ui.button(f"Vorgaben in {j.jahr} einsetzen", on_click=einsetzen).props("outline").tooltip("Namen, Adressen, Flächen und Mietzeiten. Personenzahlen und Beträge, die schon eingetragen sind, bleiben.")
+            ui.button("Angaben als Vorgabe merken", on_click=merken).props("outline")
 
     def _haus(self, o):
         with ui.row().classes("items-center gap-3"):
@@ -761,7 +779,8 @@ def startseite() -> None:
         with ui.row().classes("items-center gap-4 nk-block"):
             vorschlag = max(jahre) + 1 if jahre else date.today().year
             feld = ui.input("Jahr", value=str(vorschlag)).props("dense outlined inputmode=numeric maxlength=4").classes("w-28")
-            mit = ui.checkbox("Haus, Mieter und Verteilerschlüssel aus dem nächstgelegenen Jahr übernehmen", value=bool(jahre))
+            fest = vorgaben.lies() is not None
+            mit = ui.checkbox("Eigene Kostenarten, Verteilerschlüssel und Rechenregeln aus dem nächstgelegenen Jahr übernehmen" if fest else "Haus, Mieter und Verteilerschlüssel aus dem nächstgelegenen Jahr übernehmen", value=bool(jahre))
             mit.set_visibility(bool(jahre))
 
             def dazu():
@@ -774,10 +793,10 @@ def startseite() -> None:
                     ui.notify(f"{jahr} gibt es schon. Du findest es unten in der Liste.", type="warning")
                     return
                 quelle = min(jahre, key=lambda y: (abs(y - jahr), y > jahr)) if mit.value and jahre else None
-                werkbank.einlegen(leeres_jahr(jahr, werkbank.oeffnen(quelle) if quelle else None))
+                werkbank.einlegen(leeres_jahr(jahr, werkbank.oeffnen(quelle) if quelle else None, vorgaben.lies()))
                 oeffnen(jahr, "Unterlagen einlesen")
             ui.button("Hinzufügen", on_click=dazu)
-            ui.label("Beträge, Strompreise und Zählerstände bleiben leer, bis du Rechnungen und Excel-Datei einliest.").classes("text-sm w-full")
+            ui.label(("Vermieter, Haus und Mieter sind vorausgefüllt. " if fest else "") + "Beträge, Strompreise und Zählerstände bleiben leer, bis du Rechnungen und Excel-Datei einliest.").classes("text-sm w-full")
 
         ui.label("Jahre").classes("nk-titel")
         if not jahre:
@@ -804,7 +823,7 @@ def startseite() -> None:
 
 def _jahreszeile(jahr: int, oeffnen) -> None:
     offen = werkbank.ungespeichert(jahr)
-    datei = ablage.ordner(jahr) / "abrechnung.json"
+    namen = ablage.speicherungen(jahr)
     with ui.row().classes("items-center gap-4 nk-block"):
         ui.label(str(jahr)).classes("nk-titel w-16")
         try:
@@ -813,12 +832,13 @@ def _jahreszeile(jahr: int, oeffnen) -> None:
             mieter, stand = ", ".join(m.name for m in j.mieter) or "Kein Mieter eingetragen", f"{a} von {b} Angaben vorhanden"
         except Exception as f:  # beschädigte Datei darf die anderen Jahre nicht sperren
             j, mieter, stand = None, "Die Datei lässt sich nicht lesen", type(f).__name__
-        gespeichert = f"gespeichert am {datetime.fromtimestamp(datei.stat().st_mtime):%d.%m.%Y um %H:%M}" if datei.exists() else "noch nie gespeichert"
+        aktiv = werkbank.name(jahr)
+        stand += "" if namen else ", noch nie gespeichert"
         with ui.column().classes("gap-0 grow"):
             ui.label(mieter)
-            ui.label(f"{stand}, {gespeichert}").classes("text-sm")
+            ui.label(stand).classes("text-sm")
             if offen:
-                ui.label("Ungespeicherte Änderungen").classes("text-sm font-bold").style("color:var(--warn)")
+                ui.label("Ungespeicherte Änderungen" + (f" an „{aktiv or STANDARD}“" if namen else "")).classes("text-sm font-bold").style("color:var(--warn)")
 
         def nochmal(meldung: str):
             ui.notify(meldung)
@@ -834,7 +854,7 @@ def _jahreszeile(jahr: int, oeffnen) -> None:
             return d.open
 
         def leeren():
-            werkbank.einlegen(leeres_jahr(jahr, j))
+            werkbank.einlegen(leeres_jahr(jahr, j, vorgaben.lies()), werkbank.name(jahr))
             oeffnen(jahr, "Unterlagen einlesen")
 
         def verwerfen():
@@ -850,16 +870,47 @@ def _jahreszeile(jahr: int, oeffnen) -> None:
             nochmal(f"{jahr} ist gelöscht.")
 
         if j:
-            ui.button("Weiter bearbeiten" if offen else "Laden", on_click=lambda: oeffnen(jahr))
+            if offen or not namen:
+                ui.button("Weiter bearbeiten", on_click=lambda: oeffnen(jahr))
             if offen:
                 ui.button("Änderungen verwerfen", on_click=frage(f"Änderungen an {jahr} verwerfen?", "Alles seit dem letzten Speichern geht verloren."
-                          if datei.exists() else "Dieses Jahr wurde nie gespeichert und verschwindet ganz.", "Verwerfen", verwerfen)).props("flat")
+                          if namen else "Dieses Jahr wurde nie gespeichert und verschwindet ganz.", "Verwerfen", verwerfen)).props("flat")
             ui.button("Neu beginnen", on_click=frage(f"{jahr} leeren und neu beginnen?", "Beträge, Strompreise und Zählerstände werden geleert, Haus, Mieter und Belege bleiben. "
                       "Der gespeicherte Stand wird erst ersetzt, wenn du speicherst.", "Neu beginnen", leeren)).props("flat")
         n = ablage.dateien_im_ordner(jahr)
         bleibt = f" Die {n} Dateien in den Belegordnern und in „Ausgabe“ bleiben erhalten." if n > 1 else " Die Datei im Jahresordner bleibt erhalten." if n else ""
-        ui.button(icon="delete", on_click=frage(f"{jahr} löschen?", f"Alle Eingaben für {jahr} werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.{bleibt}",
+        ui.button(icon="delete", on_click=frage(f"{jahr} löschen?", f"Alle Eingaben für {jahr} werden endgültig gelöscht{f', auch alle {len(namen)} Speicherungen' if len(namen) > 1 else ''}. Das lässt sich nicht rückgängig machen.{bleibt}",
                   "Löschen", loeschen, "negative")).props(f'flat round aria-label="{jahr} löschen"').tooltip(f"{jahr} löschen")
+
+        def laden(name):
+            try:
+                werkbank.laden(jahr, name)
+            except (OSError, ValueError):
+                ui.notify("Diese Datei lässt sich nicht lesen.", type="negative")
+                return
+            oeffnen(jahr)
+
+        def eine_loeschen(name):
+            try:
+                werkbank.loeschen(jahr, name)
+            except OSError:
+                ui.notify("Löschen nicht möglich. Ist die Datei noch geöffnet?", type="negative")
+                return
+            nochmal(f"„{name or STANDARD}“ ist gelöscht.")
+        with ui.column().classes("w-full gap-1"):
+            for name in namen:
+                zeit = datetime.fromtimestamp(ablage.datei(jahr, name).stat().st_mtime)
+                titel = name or STANDARD
+                with ui.row().classes("items-center gap-3 w-full nk-zeile"):
+                    ui.icon("description").classes("text-lg")
+                    ui.label(titel).classes("font-medium w-64 break-words")
+                    ui.label(f"gespeichert am {zeit:%d.%m.%Y um %H:%M}").classes("text-sm grow")
+                    ui.button("Laden", on_click=frage(f"„{titel}“ laden?", f"Die ungespeicherten Änderungen an {jahr} gehen dabei verloren.", "Laden", lambda n=name: laden(n))
+                              if offen else lambda n=name: laden(n)).props(f'dense padding="4px 16px" aria-label="{jahr} {titel} laden"')
+                    if len(namen) > 1:
+                        ui.button(icon="delete", on_click=frage(f"„{titel}“ löschen?", "Nur diese Speicherung wird endgültig gelöscht."
+                                  + (" Du bearbeitest sie gerade, ungespeicherte Änderungen gehen mit verloren." if offen and name == aktiv else ""),
+                                  "Löschen", lambda n=name: eine_loeschen(n), "negative")).props(f'flat round dense aria-label="{jahr} {titel} löschen"').tooltip("Speicherung löschen")
 
 
 @ui.page("/", title="Nebenkostenabrechnung")
@@ -881,7 +932,8 @@ def hauptseite(jahr: int | None = None, reiter: str = "Übersicht", fertig: int 
 
             def gespeichert():
                 s.geaendert()
-                ui.notify(f"{jahr} ist gespeichert.", type="positive")
+                ui.notify(f"{jahr} ist gespeichert{f' als „{werkbank.name(jahr)}“' if werkbank.name(jahr) else ''}.", type="positive")
+                auswahl.set_options(auswahl_namen(), value=werkbank.name(jahr))
 
             def speichern():
                 try:
@@ -899,7 +951,72 @@ def hauptseite(jahr: int | None = None, reiter: str = "Übersicht", fertig: int 
                 with ui.row():
                     ui.button("Überschreiben", on_click=lambda: (werkbank.speichern(jahr, True), konflikt.close(), gespeichert()))
                     ui.button("Abbrechen", on_click=konflikt.close).props("flat")
+
+            def auswahl_namen():
+                da = ablage.speicherungen(jahr)
+                return {n: n or STANDARD for n in ([] if werkbank.name(jahr) in da else [werkbank.name(jahr)]) + da}
+
+            def wechseln(ev):
+                ziel = ev.value
+                if ziel == werkbank.name(jahr):
+                    return
+
+                def los():
+                    try:
+                        werkbank.laden(jahr, ziel)
+                    except (OSError, ValueError):
+                        ui.notify("Diese Datei lässt sich nicht lesen.", type="negative")
+                        auswahl.set_value(werkbank.name(jahr))
+                        return
+                    ui.run_javascript("window.nkUngespeichert = false")
+                    gehe_zu_seite(f"/?jahr={jahr}")
+                if not werkbank.ungespeichert(jahr):
+                    los()
+                    return
+                with ui.dialog(value=True).props("persistent") as d, ui.card():
+                    ui.label(f"„{ziel or STANDARD}“ laden?").classes("text-lg font-medium")
+                    ui.label("Deine ungespeicherten Änderungen gehen dabei verloren.")
+                    with ui.row():
+                        ui.button("Laden", on_click=lambda: (d.close(), los()))
+                        ui.button("Abbrechen", on_click=lambda: (d.close(), auswahl.set_value(werkbank.name(jahr)))).props("flat")
+            auswahl = ui.select(auswahl_namen(), value=werkbank.name(jahr), label="Speicherung", on_change=wechseln).props("dense outlined").classes("w-48")
+
+            doppelt = {"name": None}  # Name, dessen Überschreiben schon angekündigt wurde
+
+            def unter():
+                try:
+                    name = speichername(neuer_name.value or "", ablage.speicherungen(jahr))
+                except ValueError as f:
+                    neuer_name.props(f'error error-message="{f}"')
+                    return
+                neuer_name.props(remove="error error-message")
+                if name in ablage.speicherungen(jahr) and name != werkbank.name(jahr) and doppelt["name"] != name:
+                    doppelt["name"] = name
+                    warnung.set_text(f"„{name or STANDARD}“ gibt es schon. Noch einmal auf „Speichern“ klicken, um diese Speicherung zu überschreiben.")
+                    return
+                try:
+                    werkbank.speichern_unter(jahr, name)
+                except OSError as f:
+                    ui.notify(f"Speichern nicht möglich: {f.strerror}", type="negative")
+                    return
+                dialog_unter.close()
+                gespeichert()
+
+            def unter_oeffnen():
+                neuer_name.set_value(werkbank.name(jahr))
+                neuer_name.props(remove="error error-message")
+                doppelt["name"] = None
+                warnung.set_text("")
+                dialog_unter.open()
+            with ui.dialog() as dialog_unter, ui.card().classes("w-96"):
+                ui.label(f"{jahr} speichern unter").classes("text-lg font-medium")
+                neuer_name = ui.input("Name", placeholder="z. B. Korrektur nach Rückfrage").props("outlined autofocus maxlength=80").classes("w-full").on("keydown.enter", unter)
+                warnung = ui.label().classes("text-sm font-medium").style("color:var(--warn)")
+                with ui.row():
+                    ui.button("Speichern", on_click=unter)
+                    ui.button("Abbrechen", on_click=dialog_unter.close).props("flat")
             knopf = ui.button("Speichern", icon="save", on_click=speichern)
+            ui.button("Speichern unter", icon="save_as", on_click=unter_oeffnen).props("outline color=white")
             ui.button("Alle Jahre", icon="folder_open", on_click=lambda: gehe_zu_seite("/")).props("outline color=white")
             zustand = ui.label().classes("text-sm")
 

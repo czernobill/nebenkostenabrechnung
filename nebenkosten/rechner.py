@@ -239,12 +239,12 @@ def berechne(j: Jahr) -> Ergebnis:
     # --------------------------------------------------------------- Heizung
     B = "Heizung + Warmwasser"
     w["wago"] = v["wago"]
-    w["kwh_allgemein"] = w["wago"] - v["shelly"] - v["zirkulation"]
+    w["kwh_allgemein"] = w["wago"] - v["shelly"]
     w["kwh"] = w["wago"]
     schritt(B, "Strom Heizungsanlage (WAGO)", f"{zahl(endstand(j, 'wago'), 3)} − {zahl(j.z('wago').start, 3)}", f"{zahl(w['wago'], 1)} kWh")
     if r.allgemeinstrom_aus_wago:
         w["kwh"] = w["wago"] - w["kwh_allgemein"]
-        schritt(B, "ohne Allgemeinstrom", f"{zahl(v['shelly'], 1)} (Wärmepumpe) + {zahl(v['zirkulation'], 1)} (Zirkulation)", f"{zahl(w['kwh'], 1)} kWh")
+        schritt(B, "ohne Allgemeinstrom", "nur Wärmepumpe (Shelly)", f"{zahl(w['kwh'], 1)} kWh")
     w["quote"] = _teile(w["kwh"], s.gesamt_kwh)
     if r.grundpreis_anteilig:
         w["grundpreis"] = s.grundpreis_netto * w["quote"]
@@ -401,7 +401,7 @@ def _kurze_luecken(jahr: int, belegt: list[int], gueltig: list, nr: dict) -> lis
 
 def _optionale_zaehler(j: Jahr) -> set[str]:
     """Zähler, die nur bei gesetztem Schalter in die Umlage einfließen."""
-    return set() if j.regeln.allgemeinstrom_aus_wago else {"shelly", "zirkulation"}
+    return set() if j.regeln.allgemeinstrom_aus_wago else {"shelly"}
 
 
 def _pruefe_eingaben(j: Jahr, w: dict, v: dict, hin: list[Hinweis]) -> None:
@@ -448,7 +448,7 @@ def _pruefe_eingaben(j: Jahr, w: dict, v: dict, hin: list[Hinweis]) -> None:
             neu("warnung", f"{zahl(w['allg'], 1)} m³ ({prozent(q)}) des Wassers sind keiner Wohnung zugeordnet. Das ist ungewöhnlich viel, bitte die Zählerstände prüfen.",
                 "zaehler", ["zaehler:haupt"])
     if j.regeln.allgemeinstrom_aus_wago and w["kwh_allgemein"] < 0:
-        neu("warnung", "Wärmepumpe und Zirkulation verbrauchen laut Zählern mehr als der WAGO-Zähler.", "zaehler", ["zaehler:wago", "zaehler:shelly"])
+        neu("warnung", "Die Wärmepumpe verbraucht laut Shelly mehr als der WAGO-Zähler anzeigt.", "zaehler", ["zaehler:wago", "zaehler:shelly"])
     if 0 < j.strom.gesamt_kwh < w["wago"]:
         neu("warnung", f"Der WAGO-Zähler zeigt mit {zahl(w['wago'], 0)} kWh mehr als der Gesamtverbrauch laut Stromrechnung ({zahl(j.strom.gesamt_kwh, 0)} kWh).",
             "zaehler", ["strom", "zaehler:wago"])
@@ -548,7 +548,7 @@ REGEL_TEXT = {
     "grundpreis_anteilig": ("Strom-Grundpreis nur anteilig der Heizung zurechnen",
                             "Aus: Der ganze Grundpreis des Stromvertrags zählt zur Heizung. An: nur der kWh-Anteil des WAGO-Zählers."),
     "allgemeinstrom_aus_wago": ("Allgemeinstrom aus dem WAGO-Zähler herausrechnen",
-                                "Aus: WAGO zählt komplett als Heizungsanlage. An: Nur Wärmepumpe (Shelly) und Zirkulation zählen zur Heizung."),
+                                "Aus: WAGO zählt komplett als Heizungsanlage. An: Nur die Wärmepumpe (Shelly) zählt zur Heizung."),
     "gutschriften_abziehen": ("Strom-Gutschriften von den Heizkosten abziehen",
                               "An: Die Netzentgelt-Pauschale (§ 14a EnWG) zählt ganz zur Heizung, der Bonus mit dem kWh-Anteil der Heizung."),
     "allgemeinwasser_voll": ("Allgemeinwasser vollständig auf beide Wohnungen verteilen",

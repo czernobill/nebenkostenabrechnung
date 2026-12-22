@@ -1,0 +1,10 @@
+# Persönliche Daten
+Abrechnungen/
+erstdaten/
+nebenkosten/vorlagen/abrechnung.docx
+*.xlsx
+
+# Python
+__pycache__/
+.pytest_cache/
+.nicegui/

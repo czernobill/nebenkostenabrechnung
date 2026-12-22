@@ -1,0 +1,319 @@
+{
+  "jahr": 2025,
+  "bemerkung": "Erfundene Beispieldaten",
+  "objekt": {
+    "vermieter": "Max und Erika Mustermann",
+    "strasse": "Musterstraße 1",
+    "plz_ort": "12345 Musterstadt",
+    "ort": "Musterstadt",
+    "telefon": "01234/567890",
+    "email": "mustermann@example.com",
+    "gruss": "Max & Erika",
+    "gesamtflaeche": 180,
+    "wohnflaeche": 60,
+    "personen_vermieter": 2,
+    "allein": false
+  },
+  "mieter": [
+    {
+      "name": "Paula Beispiel",
+      "anrede": "Liebe Paula",
+      "strasse": "Musterstraße 1",
+      "plz_ort": "12345 Musterstadt",
+      "von": "2025-01-01",
+      "bis": "2025-12-31",
+      "personen": 1,
+      "kaltmiete": 600,
+      "vorauszahlung_monat": 180,
+      "monate": 12,
+      "bestaetigt": true
+    }
+  ],
+  "kosten": [
+    {
+      "id": "grundsteuer",
+      "name": "Grundsteuer",
+      "betrag": 420,
+      "schluessel": "flaeche",
+      "schluessel_folgejahr": null,
+      "berechnung": "betrag",
+      "umlegen": true,
+      "ordner": "01_Grundsteuer",
+      "rechnungsdatum": null,
+      "notiz": "",
+      "vorjahr": null,
+      "bestaetigt": true
+    },
+    {
+      "id": "trinkwasser",
+      "name": "Trinkwasser",
+      "betrag": 560,
+      "schluessel": "wasser",
+      "schluessel_folgejahr": null,
+      "berechnung": "betrag",
+      "umlegen": true,
+      "ordner": "MVV",
+      "rechnungsdatum": null,
+      "notiz": "",
+      "vorjahr": null,
+      "bestaetigt": true
+    },
+    {
+      "id": "schmutzwasser",
+      "name": "Schmutzwasser",
+      "betrag": 340,
+      "schluessel": "wasser",
+      "schluessel_folgejahr": null,
+      "berechnung": "betrag",
+      "umlegen": true,
+      "ordner": "MVV",
+      "rechnungsdatum": null,
+      "notiz": "",
+      "vorjahr": null,
+      "bestaetigt": true
+    },
+    {
+      "id": "niederschlagswasser",
+      "name": "Niederschlagswasser",
+      "betrag": 90,
+      "schluessel": "flaeche",
+      "schluessel_folgejahr": null,
+      "berechnung": "betrag",
+      "umlegen": true,
+      "ordner": "MVV",
+      "rechnungsdatum": null,
+      "notiz": "",
+      "vorjahr": null,
+      "bestaetigt": true
+    },
+    {
+      "id": "stadtraumservice",
+      "name": "Stadtraumservice",
+      "betrag": 300,
+      "schluessel": "personen",
+      "schluessel_folgejahr": null,
+      "berechnung": "betrag",
+      "umlegen": true,
+      "ordner": "MVV",
+      "rechnungsdatum": null,
+      "notiz": "",
+      "vorjahr": null,
+      "bestaetigt": true
+    },
+    {
+      "id": "heizung",
+      "name": "Heizung + Warmwasser",
+      "betrag": null,
+      "schluessel": "heizung",
+      "schluessel_folgejahr": null,
+      "berechnung": "heizung",
+      "umlegen": true,
+      "ordner": "05_Strom",
+      "rechnungsdatum": null,
+      "notiz": "",
+      "vorjahr": null,
+      "bestaetigt": true
+    },
+    {
+      "id": "allgemeinstrom",
+      "name": "Allgemeinstrom",
+      "betrag": null,
+      "schluessel": "flaeche",
+      "schluessel_folgejahr": null,
+      "berechnung": "allgemeinstrom",
+      "umlegen": true,
+      "ordner": "05_Strom",
+      "rechnungsdatum": null,
+      "notiz": "Pauschale je m²",
+      "vorjahr": null,
+      "bestaetigt": true
+    },
+    {
+      "id": "schornsteinfeger",
+      "name": "Schornsteinfeger",
+      "betrag": null,
+      "schluessel": "flaeche",
+      "schluessel_folgejahr": null,
+      "berechnung": "betrag",
+      "umlegen": false,
+      "ordner": "04_Schornsteinfeger",
+      "rechnungsdatum": null,
+      "notiz": "",
+      "vorjahr": null,
+      "bestaetigt": true
+    },
+    {
+      "id": "versicherungen",
+      "name": "Versicherungen",
+      "betrag": 780,
+      "schluessel": "flaeche",
+      "schluessel_folgejahr": null,
+      "berechnung": "betrag",
+      "umlegen": true,
+      "ordner": "03_Versicherungen",
+      "rechnungsdatum": null,
+      "notiz": "",
+      "vorjahr": null,
+      "bestaetigt": true
+    }
+  ],
+  "zaehler": [
+    {
+      "id": "haupt",
+      "name": "Hauszähler Kaltwasser",
+      "einheit": "m³",
+      "gruppe": "wasser",
+      "anfang": 100,
+      "ende": 250,
+      "vorjahr_verbrauch": null
+    },
+    {
+      "id": "kw_eg",
+      "name": "Kaltwasser EG",
+      "einheit": "m³",
+      "gruppe": "wasser",
+      "anfang": 10,
+      "ende": 32,
+      "vorjahr_verbrauch": null
+    },
+    {
+      "id": "waschbecken_eg",
+      "name": "Waschbecken EG",
+      "einheit": "m³",
+      "gruppe": "wasser",
+      "anfang": 2,
+      "ende": 6,
+      "vorjahr_verbrauch": null
+    },
+    {
+      "id": "wc_keller",
+      "name": "WC-Zähler Keller",
+      "einheit": "m³",
+      "gruppe": "wasser",
+      "anfang": 12,
+      "ende": 42,
+      "vorjahr_verbrauch": null
+    },
+    {
+      "id": "wc_og",
+      "name": "WC-Zähler OG",
+      "einheit": "m³",
+      "gruppe": "wasser",
+      "anfang": 6,
+      "ende": 22,
+      "vorjahr_verbrauch": null
+    },
+    {
+      "id": "ww_eg",
+      "name": "Warmwasser EG",
+      "einheit": "m³",
+      "gruppe": "wasser",
+      "anfang": 3,
+      "ende": 15,
+      "vorjahr_verbrauch": null
+    },
+    {
+      "id": "wanne_eg",
+      "name": "Badewanne EG",
+      "einheit": "m³",
+      "gruppe": "wasser",
+      "anfang": 5,
+      "ende": 17,
+      "vorjahr_verbrauch": null
+    },
+    {
+      "id": "kw_og",
+      "name": "Kaltwasser OG/DG",
+      "einheit": "m³",
+      "gruppe": "wasser",
+      "anfang": 12,
+      "ende": 52,
+      "vorjahr_verbrauch": null
+    },
+    {
+      "id": "ww_gesamt",
+      "name": "Warmwasser gesamt",
+      "einheit": "m³",
+      "gruppe": "wasser",
+      "anfang": 15,
+      "ende": 67,
+      "vorjahr_verbrauch": null
+    },
+    {
+      "id": "wago",
+      "name": "WAGO (Heizungsanlage)",
+      "einheit": "kWh",
+      "gruppe": "strom",
+      "anfang": 1000,
+      "ende": 5000,
+      "vorjahr_verbrauch": null
+    },
+    {
+      "id": "shelly",
+      "name": "Shelly (Wärmepumpe)",
+      "einheit": "kWh",
+      "gruppe": "strom",
+      "anfang": 900,
+      "ende": 4650,
+      "vorjahr_verbrauch": null
+    },
+    {
+      "id": "zirkulation",
+      "name": "Zirkulation (Jahresverbrauch)",
+      "einheit": "kWh",
+      "gruppe": "strom",
+      "anfang": 0,
+      "ende": 50,
+      "vorjahr_verbrauch": null
+    },
+    {
+      "id": "wmz_eg",
+      "name": "Wärmemenge EG",
+      "einheit": "MWh",
+      "gruppe": "waerme",
+      "anfang": 1,
+      "ende": 6,
+      "vorjahr_verbrauch": null
+    },
+    {
+      "id": "wmz_og",
+      "name": "Wärmemenge OG",
+      "einheit": "MWh",
+      "gruppe": "waerme",
+      "anfang": 2,
+      "ende": 11,
+      "vorjahr_verbrauch": null
+    },
+    {
+      "id": "wmz_boiler",
+      "name": "Wärmemenge Boiler",
+      "einheit": "MWh",
+      "gruppe": "waerme",
+      "anfang": 1,
+      "ende": 4.5,
+      "vorjahr_verbrauch": null
+    }
+  ],
+  "strom": {
+    "versorger": "Musterstrom",
+    "arbeitspreis_netto": 0.26,
+    "grundpreis_netto": 150,
+    "mwst": 0.19,
+    "gesamt_kwh": 5500,
+    "rechnungsbetrag": 1880.2,
+    "bestaetigt": true
+  },
+  "allgemeinstrom_satz": 0.05,
+  "zwischenablesungen": [],
+  "regeln": {
+    "grundpreis_anteilig": false,
+    "allgemeinstrom_aus_wago": false,
+    "allgemeinwasser_voll": false,
+    "leerstand_als_person": true,
+    "prozente_runden": false
+  },
+  "belege": [],
+  "erstellt_am": null,
+  "objekt_folgejahr": {},
+  "zaehlerdatei": ""
+}

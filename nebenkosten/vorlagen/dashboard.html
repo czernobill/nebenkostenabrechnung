@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nebenkosten {{ j.jahr }}</title>
+<style>
+:root{color-scheme:light dark;--grund:#e9eff2;--flaeche:#fff;--tief:#dde6ea;--text:#13232b;--text2:#4f626c;--linie:#cbd7dd;--petrol:#0b5a69;--eg:#f2a600;--og:#257de0;--allg:#00b894;--vor:#a9b8c0;--fehlt:#b3261e;--fehlt-bg:#fbe9e7;--warn:#8a5300;--warn-bg:#fdf1d8;--gut:#2c6e12}
+@media (prefers-color-scheme:dark){:root{--grund:#0f191e;--flaeche:#18242b;--tief:#22323a;--text:#e8eff2;--text2:#a3b4bc;--linie:#31444d;--petrol:#4fb3c4;--eg:#d28e05;--og:#338ced;--allg:#00a888;--vor:#5c707a;--fehlt:#ff8f85;--fehlt-bg:#3a1f1f;--warn:#f0b954;--warn-bg:#362a14;--gut:#8fce6f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--grund);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+h1,h2,h3,.ziffer{font-family:Bahnschrift,"DIN Alternate","Segoe UI",system-ui,sans-serif;font-weight:600;line-height:1.2}
+main{max-width:1160px;margin:0 auto;padding:26px 22px 60px}
+h1{font-size:34px;margin:0}h2{font-size:22px;margin:0 0 14px}h3{font-size:17px;margin:22px 0 6px}
+p{margin:4px 0}.leise{color:var(--text2)}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+a{color:var(--petrol);text-underline-offset:3px}a:focus-visible,summary:focus-visible{outline:2px solid var(--petrol);outline-offset:3px}
+section{background:var(--flaeche);border-radius:6px;padding:22px 24px;margin-top:18px}
+.kopf{display:flex;flex-wrap:wrap;gap:14px 40px;align-items:end;justify-content:space-between}
+.stand{min-width:300px;flex:0 1 400px}.stand b{font-weight:600}.spur{display:flex;gap:3px;margin:6px 0 4px}.spur div{height:9px;background:var(--tief);overflow:hidden}.spur div:first-child{border-radius:5px 0 0 5px}.spur div:last-child{border-radius:0 5px 5px 0}.spur i{display:block;height:100%;background:var(--petrol)}
+.stand small{color:var(--text2);display:flex;flex-wrap:wrap;gap:2px 16px;font-size:13px}
+/* Mieter */
+.monate{position:relative;height:20px;font-size:12px;color:var(--text2)}.monate span{position:absolute;border-left:1px solid var(--linie);padding-left:4px;height:100%}
+.leiste{position:relative;height:34px;background:var(--tief)}.leiste div{position:absolute;top:0;height:100%;padding:6px 10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:600;border-right:2px solid var(--flaeche);color:#1c1400;background:#f2b93b}
+.leiste .m1{background:#f7d488}.leiste .leer{background:repeating-linear-gradient(135deg,var(--tief) 0 6px,var(--linie) 6px 8px);color:var(--text2);font-weight:400;padding:6px 4px;font-size:13px}
+.mieter{display:grid;grid-template-columns:1.5fr repeat(3,1fr) 1.4fr;gap:6px 20px;align-items:baseline;padding:16px 0 0;margin-top:16px;border-top:1px solid var(--linie)}.mieter:first-of-type{border-top:0}
+.mieter span{display:block;color:var(--text2);font-size:13px}.mieter b{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}.mieter .name{font-size:18px;font-weight:600}
+.saldo{text-align:right}.saldo b{font-size:30px}.saldo.plus b{color:var(--gut)}.saldo.minus b{color:var(--fehlt)}
+/* Haus */
+.haus{display:grid;grid-template-columns:270px 1fr;gap:0 26px;align-items:start}.haus svg{width:270px;height:330px;display:block}
+.etagen{display:grid;grid-template-rows:88px 92px 92px 58px}.etage{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;align-items:center;border-bottom:1px solid var(--linie)}.etage:last-child{border-bottom:0}.etage.titelzeile{align-items:end;padding-bottom:8px;color:var(--text2);font-size:14px}
+.etage b{font-size:19px;font-weight:600;font-variant-numeric:tabular-nums}.etage small{color:var(--text2);font-size:13px;margin-left:6px}.mass{height:7px;background:var(--tief);margin-top:5px;border-radius:0 4px 4px 0}.mass i{display:block;height:100%;border-radius:0 4px 4px 0;min-width:2px}
+.wand{fill:var(--tief);stroke:var(--text2);stroke-width:2}.licht{fill:#ffd257;stroke:var(--text2);stroke-width:1.5}.glas{fill:var(--flaeche);stroke:var(--text2);stroke-width:1.5}.dach{fill:var(--petrol)}.erde{stroke:var(--text2);stroke-width:2;stroke-dasharray:7 5}.haus text{fill:var(--text);font:600 15px Bahnschrift,"Segoe UI",sans-serif}.haus text.k{fill:var(--text2);font:13px "Segoe UI",sans-serif}
+/* Hinweise */
+ul.hinweise{list-style:none;margin:0;padding:0;display:grid;gap:6px}ul.hinweise li{display:grid;grid-template-columns:24px 1fr auto;gap:10px;padding:9px 12px;border-radius:4px;background:var(--tief);align-items:start}
+ul.hinweise li.fehlt{background:var(--fehlt-bg);box-shadow:inset 4px 0 0 var(--fehlt)}ul.hinweise li.warnung{background:var(--warn-bg);box-shadow:inset 4px 0 0 var(--warn)}
+.zeichen{width:20px;height:20px;border-radius:50%;color:var(--flaeche);background:var(--text2);text-align:center;font-weight:700;font-size:13px;line-height:20px;margin-top:1px}.fehlt .zeichen{background:var(--fehlt)}.warnung .zeichen{background:var(--warn)}
+/* Balken */
+.legende{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--text2);margin:0 0 10px}.legende i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px}
+.bz{display:grid;grid-template-columns:190px 1fr;gap:12px;align-items:center;padding:6px 0}.bz .bar{display:flex;align-items:center;gap:8px;font-size:13px;font-variant-numeric:tabular-nums;height:17px}.bar i{display:block;height:13px;border-radius:0 4px 4px 0;min-width:1px;flex:none}.bar.a{color:var(--text2)}.bar.a i{height:8px}
+/* Tabellen */
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th{text-align:left;font-weight:600;color:var(--text2);font-size:13px}th,td{padding:8px 12px 8px 0;border-bottom:1px solid var(--linie);vertical-align:top}td:last-child,th:last-child{padding-right:4px}th.num,th.gruppe{text-align:right}th.gruppe{border-bottom:0;padding-bottom:0;color:var(--text)}.ab{padding-left:18px}tr.summe td{font-weight:600;border-top:2px solid var(--text);border-bottom:0}
+.auf{background:var(--warn-bg);color:var(--warn);font-weight:600;border-radius:3px;padding:1px 6px;margin-right:-6px}
+.formel{color:var(--text2);overflow-wrap:anywhere}summary{cursor:pointer;font:600 22px/1.2 Bahnschrift,"Segoe UI",sans-serif}details[open] summary{margin-bottom:10px}
+@media(max-width:820px){.mieter{grid-template-columns:1fr 1fr}.saldo{text-align:left}.haus{grid-template-columns:1fr}.haus svg{display:none}.etagen{grid-template-rows:none;gap:10px}.bz{grid-template-columns:1fr;gap:2px}}
+@media print{body{background:#fff}main{padding:0;max-width:none}section{padding:10px 0;break-inside:auto}h2,h3{break-after:avoid}tr,.bz,.mieter{break-inside:avoid}}
+</style>
+</head>
+<body><main>
+<div class="kopf"><div><h1>Nebenkosten {{ j.jahr }}</h1><p class="leise">{{ j.objekt.strasse }}, {{ j.objekt.plz_ort }}</p>{% if j.bemerkung %}<p class="leise" style="max-width:62ch">{{ j.bemerkung }}</p>{% endif %}</div>
+<div class="stand"><div>{% if e.ist_entwurf %}<b>Entwurf:</b> {{ fertig }} von {{ noetig }} Angaben sind da{% else %}<b>Alle Angaben sind vollständig</b>{% endif %}</div>
+<div class="spur">{% for n, a, b in stand %}<div style="flex:{{ b }}" title="{{ n }}: {{ a }} von {{ b }}"><i style="width:{{ (a / b * 100)|round(1) }}%"></i></div>{% endfor %}</div>
+<small>{% for n, a, b in stand %}<span>{{ n }} {{ a }}/{{ b }}</span>{% endfor %}</small></div></div>
+
+<section>
+<div class="monate" aria-hidden="true">{% for m in zeit.monate %}<span style="left:{{ '%.3f'|format(m.x) }}%">{{ m.name }}</span>{% endfor %}</div>
+<div class="leiste">{% for t in zeit.teile %}<div class="{{ t.art }}" style="left:{{ '%.3f'|format(t.x) }}%;width:{{ '%.3f'|format(t.b) }}%" title="{{ t.name }}: {{ t.von|datum }} bis {{ t.bis|datum }}">{% if t.b > 3.5 %}{{ t.name }}{% endif %}</div>{% endfor %}</div>
+{% for m in e.mieter %}<div class="mieter"><div><div class="name">{{ m.mieter.name }}</div><span>{{ m.tage }} Tage, {{ m.mieter.personen|zahl(1, False) }} {{ "Person" if m.mieter.personen == 1 else "Personen" }}</span></div>
+<div><span>Nebenkosten</span><b>{{ m.summe|euro }}</b></div><div><span>Vorauszahlung</span><b>{{ m.mieter.vorauszahlung|euro }}</b></div>
+<div><span>Kosten pro Monat</span><b>{{ (m.summe / m.tage * e.tage / 12)|euro }}</b><span>gezahlt: {{ m.mieter.vorauszahlung_monat|euro }}</span></div>
+<div class="saldo {{ 'plus' if m.saldo >= 0 else 'minus' }}"><span>{{ "Rückerstattung" if m.saldo >= 0 else "Nachforderung" }}</span><b class="ziffer">{{ m.saldo|abs|euro }}</b></div></div>{% endfor %}
+</section>
+
+<section><h2>{% if hinweise|rejectattr("stufe", "equalto", "info")|list %}Das ist noch zu tun{% else %}Hinweise{% endif %}</h2>
+<ul class="hinweise">{% for h in hinweise %}<li class="{{ h.stufe }}"><span class="zeichen" title="{{ {'fehlt':'Fehlt','warnung':'Prüfen','info':'Info'}[h.stufe] }}">{{ {"fehlt":"!","warnung":"?","info":"i"}[h.stufe] }}</span><span>{{ h.text }}</span>{% if h.link %}<a href="{{ h.link }}" target="_top">{{ h.reiter }} öffnen</a>{% elif h.reiter %}<span class="leise">{{ h.reiter }}</span>{% endif %}</li>{% endfor %}</ul></section>
+
+<section><h2>Verbrauch im Haus</h2>
+<div class="haus"><svg viewBox="0 0 270 330" role="img" aria-label="Querschnitt des Hauses: Dach, OG und DG, vermietetes EG, Keller">
+<path class="dach" d="M6 90 L135 10 L264 90 Z"/><rect class="wand" x="22" y="90" width="226" height="90"/><rect class="wand" x="22" y="180" width="226" height="92"/><rect class="wand" x="22" y="272" width="226" height="56"/>
+{% for x in (38, 78) %}<rect class="glas" x="{{ x }}" y="112" width="28" height="42"/><path d="M{{ x + 14 }} 112v42" stroke="var(--text2)"/><rect class="licht" x="{{ x }}" y="204" width="28" height="42"/><path d="M{{ x + 14 }} 204v42" stroke="var(--text2)"/>{% endfor %}
+<line class="erde" x1="0" x2="270" y1="272" y2="272"/>
+<text x="126" y="130">OG/DG</text><text class="k" x="126" y="149">{{ (j.objekt.gesamtflaeche - j.objekt.wohnflaeche)|zahl(1, False) }} m², ihr</text>
+<text x="126" y="222">EG</text><text class="k" x="126" y="241">{{ j.objekt.wohnflaeche|zahl(1, False) }} m², vermietet</text><text x="38" y="305">Allgemein</text></svg>
+<div class="etagen"><div class="etage titelzeile">{% for s in haus %}<div>{{ s.name }}</div>{% endfor %}</div>
+{% for i, farbe in ((0, "og"), (1, "eg"), (2, "allg")) %}<div class="etage">{% for s in haus %}<div>{% if s.zellen[i] %}<b>{{ s.zellen[i].wert }}</b><small>{{ s.zellen[i].p|prozent(0) }}</small><div class="mass"><i style="width:{{ '%.2f'|format(s.zellen[i].p * 100) }}%;background:var(--{{ farbe }})"></i></div>{% endif %}</div>{% endfor %}</div>{% endfor %}</div></div></section>
+
+<section><h2>Mieteranteil nach Kostenart</h2>
+{% if vor %}<div class="legende"><span><i style="background:var(--petrol)"></i>{{ j.jahr }}</span><span><i style="background:var(--vor)"></i>{{ j.jahr - 1 }}</span></div>{% endif %}
+{% for b in balken %}<div class="bz" title="{{ b.name }}: {{ b.neu|euro }}{% if vor %} ({{ j.jahr - 1 }}: {{ b.alt|euro }}){% endif %}"><div>{{ b.name }}</div><div>
+<div class="bar"><i style="width:calc((100% - 90px)*{{ '%.4f'|format(b.b_neu) }});background:var(--petrol)"></i>{{ b.neu|euro }}</div>
+{% if b.alt is not none %}<div class="bar a"><i style="width:calc((100% - 90px)*{{ '%.4f'|format(b.b_alt) }});background:var(--vor)"></i>{{ b.alt|euro }}</div>{% endif %}</div></div>{% endfor %}</section>
+
+{% macro ab(v) %}<td class="num ab">{{ v|deuro }}</td><td class="num">{% if v.anteil is not none and v.anteil|abs > 0.3 %}<span class="auf">{{ v|dproz }}</span>{% else %}{{ v|dproz }}{% endif %}</td>{% endmacro %}
+{% for m in e.mieter %}{% set vg = vergleich[loop.index0] %}
+<section><h2>Abrechnung {{ m.mieter.name }}</h2>
+<div class="scroll"><table>{% if vg %}<tr><th class="gruppe" colspan="3"></th><th class="gruppe"></th><th class="gruppe" colspan="2">zu {{ j.jahr - 1 }}</th><th class="gruppe"></th><th class="gruppe" colspan="2">zu {{ j.jahr - 1 }}{% if m.tage < e.tage %}*{% endif %}</th></tr>{% endif %}
+<tr><th>Kostenart</th><th>Schlüssel</th><th>Anteil</th><th class="num">Haus gesamt</th>{% if vg %}<th class="num ab">in €</th><th class="num">in %</th>{% endif %}<th class="num ab">Mieteranteil</th>{% if vg %}<th class="num ab">in €</th><th class="num">in %</th>{% endif %}</tr>
+{% for p in m.posten %}<tr><td>{{ p.name }}</td><td>{{ p.schluessel_text }}</td><td>{{ p.anteil_text }}</td><td class="num">{{ p.gesamt|euro }}</td>{% if vg %}{{ ab(vg[p.id][0]) }}{% endif %}<td class="num ab"><b>{{ p.kosten|euro }}</b></td>{% if vg %}{{ ab(vg[p.id][1]) }}{% endif %}</tr>{% endfor %}
+<tr class="summe"><td colspan="3">Summe</td><td class="num">{{ m.posten|sum(attribute="gesamt")|euro }}</td>{% if vg %}{{ ab(vg["summe"][0]) }}{% endif %}<td class="num ab">{{ m.summe|euro }}</td>{% if vg %}{{ ab(vg["summe"][1]) }}{% endif %}</tr></table></div>
+{% if vg %}<p class="leise">Abweichungen über 30 % sind markiert.{% if m.tage < e.tage %} * Der Mieteranteil {{ j.jahr - 1 }} ist auf {{ m.tage }} Tage umgerechnet, die Heizung nach Gradtagen.{% endif %}</p>{% endif %}</section>
+{% endfor %}
+
+<section><details{% if not eingebettet %} open{% endif %}><summary>Rechenweg</summary>
+{% for name, schritte in bereiche.items() %}<h3>{{ name }}</h3>
+<div class="scroll"><table>{% for s in schritte %}<tr><td style="width:27%">{{ s.name }}</td><td class="formel">{{ s.formel }}</td><td class="num">{{ s.wert }}</td></tr>{% endfor %}</table></div>{% endfor %}</details></section>
+
+<section><details{% if not eingebettet %} open{% endif %}><summary>Was ändern die Rechenregeln?</summary>
+<p class="leise">Änderung des Mieteranteils, wenn genau dieser Schalter umgelegt wird.</p>
+<div class="scroll"><table><tr><th>Regel</th><th>Jetzt</th><th class="num">Umgelegt</th></tr>
+{% for name, an, d in regeln %}<tr><td>{{ name }}</td><td>{{ "an" if an else "aus" }}</td><td class="num">{{ "+" if d > 0 }}{{ d|euro }}</td></tr>{% endfor %}</table></div></details></section>
+
+<section><h2>Belege</h2>
+{% if belege %}<div class="scroll"><table><tr><th>Ordner</th><th>Datei</th><th>Abgelegt</th></tr>{% for o, liste in belege.items() %}{% for b in liste %}<tr><td>{{ o }}</td><td>{{ b.datei }}</td><td>{{ b.hinzugefuegt|datum }}</td></tr>{% endfor %}{% endfor %}</table></div>{% else %}<p class="leise">Für {{ j.jahr }} sind noch keine Belege abgelegt.</p>{% endif %}</section>
+</main></body></html>

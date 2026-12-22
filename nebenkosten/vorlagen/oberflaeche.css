@@ -1,0 +1,21 @@
+body.body--dark .q-btn.text-primary{--q-primary:#5cc3d4}
+/* Gestaltung der Oberfläche, passend zum Dashboard */
+:root{--grund:#e9eff2;--flaeche:#fff;--tief:#dde6ea;--text:#13232b;--linie:#cbd7dd;--kopf:#0b5a69;--fehlt:#b3261e;--fehlt-bg:#fbe9e7;--warn:#8a5300;--warn-bg:#fdf1d8;--gut:#2c6e12;--gut-bg:#e6f2e0}
+body.body--dark{--grund:#0f191e;--flaeche:#18242b;--tief:#22323a;--text:#e8eff2;--linie:#31444d;--kopf:#0c3f4a;--fehlt:#ff8f85;--fehlt-bg:#3a1f1f;--warn:#f0b954;--warn-bg:#362a14;--gut:#8fce6f;--gut-bg:#1d3018}
+body,body.body--dark{background:var(--grund);color:var(--text);font-family:"Segoe UI",system-ui,sans-serif}
+.nk-kopf{background:var(--kopf)!important;color:#fff;padding:12px 24px 0!important}
+.nk-marke,.nk-titel{font-family:Bahnschrift,"DIN Alternate","Segoe UI",system-ui,sans-serif;font-weight:600}
+.nk-marke{font-size:22px}.nk-titel{font-size:21px;line-height:1.25}
+.nk-kopf .q-field__native,.nk-kopf .q-field__label,.nk-kopf .q-field__append,.nk-kopf .q-field__native span{color:#fff!important}.nk-kopf .q-field__control:before{border-color:rgba(255,255,255,.55)!important}
+.nk-kopf .q-tab{min-height:44px;opacity:.82}.nk-kopf .q-tab--active{opacity:1}.nk-kopf .q-tab__indicator{height:4px;background:#f2b93b}.nk-kopf .q-tab__content{flex-direction:row;gap:7px}
+.nk-zahl{min-width:20px;height:20px;border-radius:10px;padding:0 6px;font-size:12px;font-weight:700;line-height:20px;text-align:center;color:#fff;background:#b3261e}.nk-zahl.nur-warnung{background:#f2b93b;color:#1c1400}
+.q-tab-panels,.q-tab-panel{background:transparent!important}
+.nk-inhalt{max-width:1200px;margin:0 auto;width:100%}
+.nk-block{background:var(--flaeche);border-radius:6px;padding:20px 22px;width:100%;gap:10px}
+.nk-zeile{border-bottom:1px solid var(--linie);padding:10px 12px;margin:0 -12px;width:calc(100% + 24px)}.nk-zeile:last-child{border-bottom:0}
+.nk-karte{border:1px solid var(--linie);border-radius:6px;padding:14px 16px;width:100%;gap:10px}
+.nk-fehlt{background:var(--fehlt-bg);box-shadow:inset 4px 0 0 var(--fehlt)}.nk-warnung{background:var(--warn-bg);box-shadow:inset 4px 0 0 var(--warn)}
+.nk-fehlt .nk-ziel .q-field__control:before{border:2px solid var(--fehlt)!important}.nk-warnung .nk-ziel .q-field__control:before{border:2px solid var(--warn)!important}
+.nk-meldung{flex-basis:100%;font-size:13px;font-weight:600;color:var(--warn);white-space:pre-line;margin-top:-4px}.nk-fehlt .nk-meldung{color:var(--fehlt)}
+.nk-liste{width:100%;gap:6px}.nk-liste>div{border-radius:4px;padding:9px 14px;width:100%}
+.nk-ok{background:var(--gut-bg);color:var(--gut);font-weight:600}

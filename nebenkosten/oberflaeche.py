@@ -1,0 +1,675 @@
+"""Lokale Browser-Oberfläche (NiceGUI). Jede Eingabe wird sofort gespeichert."""
+from __future__ import annotations
+
+import os
+import socket
+import subprocess
+import sys
+import webbrowser
+from datetime import date
+from pathlib import Path
+
+from fastapi.responses import HTMLResponse
+from nicegui import app, ui
+
+from . import ausgabe, dashboard, erkennung, zaehlerimport
+from .format import datum, euro, lies_zahl, zahl
+from .modell import ORDNER, ORDNER_BEI_BEDARF, SCHLUESSEL_TEXT, Jahr, Kostenart, Mieter, Zwischenablesung
+from .rechner import REGEL_TEXT, ZAEHLER_MIETER, Vergleich, berechne, bewohnte_monate, endstand, regelvergleich, sichtbare_regeln
+from .speicher import Ablage, Konflikt
+
+ablage: Ablage
+CSS = Path(__file__).parent / "vorlagen" / "oberflaeche.css"
+SCHLUESSEL = {"flaeche": "Wohnfläche", "personen": "Personen", "wasser": "Wasserverbrauch"}
+BELEGORDNER = {o: o for o in [*ORDNER, *ORDNER_BEI_BEDARF]}
+
+
+def _vorjahr(jahr: int) -> Jahr | None:
+    return ablage.laden(jahr - 1) if jahr - 1 in ablage.jahre() else None
+
+
+def _oeffne(pfad: Path) -> None:
+    """Datei oder Ordner mit dem Standardprogramm des Rechners öffnen."""
+    if sys.platform == "win32":
+        os.startfile(pfad)  # noqa: S606
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(pfad)])
+
+
+@app.get("/dashboard/{jahr}")
+def dashboard_seite(jahr: int) -> HTMLResponse:
+    if jahr not in ablage.jahre():
+        return HTMLResponse("Dieses Jahr gibt es nicht.", status_code=404)
+    j = ablage.laden(jahr)
+    return HTMLResponse(dashboard.html(j, berechne(j), _vorjahr(jahr), eingebettet=True))
+
+
+class Seite:
+    def __init__(self, jahr: int):
+        self.j = ablage.laden(jahr)
+        self.e = berechne(self.j)
+        self.live: list = []  # (Element, Funktion): nach jeder Änderung erneuern, solange das Element existiert
+
+    # ------------------------------------------------------------- Hilfsmittel
+    def geaendert(self) -> None:
+        try:
+            ablage.speichern(self.j)
+        except Konflikt as f:
+            self.neu_laden(f)
+            return
+        self.e = berechne(self.j)
+        self.live = [(el, f) for el, f in self.live if not el.is_deleted]
+        for el, f in list(self.live):
+            if not el.is_deleted:
+                f()
+
+    def folge(self, element, f) -> None:
+        """Anzeige jetzt füllen und nach jeder Änderung erneuern."""
+        f()
+        self.live.append((element, f))
+
+    # ------------------------------------------------ Fehler und fehlende Werte
+    def markiere(self, zeile, *ziele: str) -> None:
+        """Zeile einfärben und Meldung zeigen, solange es Hinweise zu einem der Ziele gibt."""
+        with zeile:
+            meldung = ui.label().classes("nk-meldung")
+
+        def zeigen():
+            treffer = [h for h in self.e.hinweise if h.stufe != "info" and set(h.ziele) & set(ziele)]
+            fehlt = any(h.stufe == "fehlt" for h in treffer)
+            zeile.classes(remove="nk-fehlt nk-warnung", add="nk-fehlt" if fehlt else "nk-warnung" if treffer else "")
+            meldung.set_text("\n".join(dict.fromkeys(h.kurz or h.text for h in treffer)))
+            meldung.set_visibility(bool(treffer))
+        self.folge(zeile, zeigen)
+
+    def meldungen(self, reiter: str) -> None:
+        """Alles, was auf dieser Seite fehlt oder nicht stimmt, gesammelt am Seitenanfang."""
+        liste = ui.column().classes("nk-liste")
+
+        def zeigen():
+            liste.clear()
+            with liste:
+                treffer = sorted((h for h in self.e.hinweise if h.reiter == reiter and h.stufe != "info"), key=lambda h: h.stufe != "fehlt")
+                for h in treffer:
+                    with ui.row().classes(f"items-start gap-3 no-wrap nk-{h.stufe}"):
+                        ui.icon("error" if h.stufe == "fehlt" else "help").classes("text-xl").style(f"color:var(--{'fehlt' if h.stufe == 'fehlt' else 'warn'})")
+                        ui.label(h.text)
+                if not treffer:
+                    with ui.row().classes("items-center gap-3 nk-ok"):
+                        ui.icon("check_circle").classes("text-xl")
+                        ui.label("Auf dieser Seite ist alles vollständig.")
+        self.folge(liste, zeigen)
+
+    def zahl_am_reiter(self, reiter: str) -> None:
+        marke = ui.label().classes("nk-zahl")
+
+        def zeigen():
+            stufen = [h.stufe for h in self.e.hinweise if h.reiter == reiter and h.stufe != "info"]
+            # Zählt betroffene Zeilen, nicht Meldungen
+            zeilen = {z for h in self.e.hinweise if h.reiter == reiter and h.stufe != "info" for z in (h.ziele or (h.text,))}
+            marke.set_text(str(len(zeilen)))
+            marke.set_visibility(bool(stufen))
+            marke.classes(remove="nur-warnung", add="" if "fehlt" in stufen else "nur-warnung")
+        self.folge(marke, zeigen)
+
+    def neu_laden(self, grund: Exception) -> None:
+        ui.notify(f"{grund} Die Seite wird neu geladen, bitte die letzte Eingabe wiederholen.", type="warning")
+        ui.timer(2.5, lambda: ui.navigate.to(f"/?jahr={self.j.jahr}"), once=True)
+
+    def zahlfeld(self, label, objekt, feld, *, stellen=2, einheit="", leer_ok=False, breite="w-40", danach=None, platzhalter="", minimum=0):
+        """Eingabefeld für deutsche Zahlen (1.234,56). Übernimmt beim Verlassen des Felds."""
+        lesen = (lambda: objekt.get(feld)) if isinstance(objekt, dict) else (lambda: getattr(objekt, feld))
+
+        def anzeige():
+            w = lesen()
+            return "" if w is None else zahl(w, stellen, fest=stellen == 2)
+
+        def uebernehmen():
+            if inp.value == anzeige():
+                return
+            try:
+                wert = lies_zahl(inp.value)
+                if wert is None and not leer_ok:
+                    raise ValueError("Bitte eine Zahl eingeben")
+                if wert is not None and wert < minimum:
+                    raise ValueError("Der Wert darf nicht negativ sein")
+            except ValueError as f:
+                text = str(f) if str(f).startswith(("Bitte", "Der")) else "Bitte eine Zahl eingeben, z. B. 1.234,56"
+                inp.props(f'error error-message="{text}"')
+                return
+            inp.props(remove="error error-message")
+            if isinstance(objekt, dict):
+                objekt.pop(feld, None) if wert is None else objekt.__setitem__(feld, wert)
+            else:
+                setattr(objekt, feld, wert)
+            if danach:
+                danach()
+            inp.value = anzeige()
+            self.geaendert()
+
+        inp = ui.input(label, value=anzeige(), placeholder=platzhalter).classes(breite).props(f'dense outlined suffix="{einheit}" inputmode=decimal {"stack-label" if platzhalter else ""}')
+        inp.on("blur", uebernehmen).on("keydown.enter", uebernehmen)
+        return inp
+
+    def textfeld(self, label, objekt, feld, breite="w-64"):
+        def uebernehmen():
+            if inp.value != getattr(objekt, feld):
+                setattr(objekt, feld, inp.value or "")
+                self.geaendert()
+        inp = ui.input(label, value=getattr(objekt, feld)).classes(breite).props("dense outlined").on("blur", uebernehmen)
+        return inp
+
+    def datumsfeld(self, label, objekt, feld, leer_ok=False, danach=None):
+        def uebernehmen():
+            try:
+                wert = date.fromisoformat(inp.value) if inp.value else None
+            except ValueError:
+                return
+            if (wert is None and not leer_ok) or wert == getattr(objekt, feld) or (wert and wert.year < 1990):
+                return
+            setattr(objekt, feld, wert)
+            if danach:
+                danach()
+            self.geaendert()
+        w = getattr(objekt, feld)
+        inp = ui.input(label, value=w.isoformat() if w else "").props("type=date dense outlined stack-label").classes("w-40")
+        inp.on("blur", uebernehmen)
+        return inp
+
+    def haken(self, objekt, text="geprüft"):
+        def setzen(ev):
+            if objekt.bestaetigt != ev.value:
+                objekt.bestaetigt = ev.value
+                self.geaendert()
+        box = ui.checkbox(text, value=objekt.bestaetigt, on_change=setzen)
+        self.folge(box, lambda: box.set_value(objekt.bestaetigt))
+        return box
+
+    def titel(self, text, erklaerung=""):
+        ui.label(text).classes("nk-titel")
+        if erklaerung:
+            ui.label(erklaerung).classes("text-sm text-gray-600 dark:text-gray-400 max-w-3xl")
+
+    # -------------------------------------------------------------- Reiter
+    def uebersicht(self):
+        rahmen = ui.element("iframe").props(f'src="/dashboard/{self.j.jahr}" title="Übersicht"').classes("w-full border-0").style("height:calc(100vh - 185px)")
+        self.live.append((rahmen, lambda: rahmen.run_method("setAttribute", "src", f"/dashboard/{self.j.jahr}")))
+
+    def mieteranteil(self, k: Kostenart | None):
+        """Anteil des Mieters an einer Kostenart (None: Summe), aktualisiert sich bei jeder Eingabe."""
+        with ui.column().classes("w-40 gap-0"):
+            if k:
+                ui.label("Mieteranteil").classes("text-xs text-gray-600 dark:text-gray-400")
+            betrag = ui.label().classes("font-medium")
+            details = ui.label().classes("text-xs whitespace-pre-line text-gray-600 dark:text-gray-400")
+
+        def zeigen():
+            e = self.e
+            if k is None:
+                werte = [(m.mieter.name, m.summe, "") for m in e.mieter]
+            else:
+                werte = [(m.mieter.name, p.kosten, p.anteil_text) for m in e.mieter for p in m.posten if p.id == k.id]
+            betrag.set_text(euro(sum(w for _, w, _ in werte)))
+            if k and not k.umlegen:
+                text = "wird nicht umgelegt"
+            elif len(werte) == 1:
+                text = werte[0][2]
+            else:
+                text = "\n".join(f"{n}: {euro(w)}" for n, w, _ in werte)
+            details.set_text(text)
+        self.folge(details, zeigen)
+
+    @ui.refreshable_method
+    def kosten(self):
+        j = self.j
+        self.titel("Kosten des Hauses", "Die Beträge sind mit dem Vorjahr vorbelegt. Trag den neuen Betrag ein oder setz den Haken, wenn der Vorjahreswert weiter gilt.")
+        self.meldungen("kosten")
+        with ui.column().classes("nk-block"):
+            self._kostenzeilen()
+
+    def _kostenzeilen(self):
+        j = self.j
+        for k in j.kosten:
+            with ui.row().classes("items-center gap-3 nk-zeile") as zeile:
+                with ui.column().classes("w-48 gap-0"):
+                    ui.label(k.name).classes("font-medium")
+                    if k.notiz:
+                        ui.label(k.notiz).classes("text-xs text-gray-600 dark:text-gray-400")
+                with ui.column().classes("w-40 gap-0"):
+                    if k.berechnung == "betrag":
+                        self.zahlfeld("Betrag", k, "betrag", einheit="€", leer_ok=True, danach=lambda k=k: setattr(k, "bestaetigt", k.betrag is not None)).classes("nk-ziel")
+                    else:
+                        lab = ui.label().classes("w-40 text-right pr-3")
+                        self.folge(lab, lambda lab=lab, k=k: lab.set_text(euro(self.e.kosten[k.id])))
+                    if k.vorjahr is not None:
+                        vj = ui.label().classes("w-40 text-right pr-3 text-xs whitespace-pre-line text-gray-600 dark:text-gray-400")
+
+                        def zum_vorjahr(vj=vj, k=k):
+                            v = Vergleich(k.vorjahr, self.e.kosten[k.id])
+                            vj.set_text(f"Vorjahr: {euro(k.vorjahr)}" + ("" if v.euro == 0 else f"\n{dashboard.abweichung_euro(v)}, {dashboard.abweichung_prozent(v)}"))
+                        self.folge(vj, zum_vorjahr)
+                self.mieteranteil(k)
+                if k.berechnung == "betrag":
+                    def wechsel(ev, k=k):
+                        k.schluessel = ev.value
+                        self.geaendert()
+                    ui.select(SCHLUESSEL, value=k.schluessel, label="Schlüssel", on_change=wechsel).props("dense outlined").classes("w-40")
+                    self.datumsfeld("Rechnungsdatum", k, "rechnungsdatum", leer_ok=True)
+
+                    def umlage(ev, k=k):
+                        k.umlegen = ev.value
+                        self.geaendert()
+                    with ui.column().classes("gap-0"):
+                        ui.checkbox("umlegen", value=k.umlegen, on_change=umlage).props("dense")
+                        self.haken(k).props("dense")
+                    if k.id.startswith("eigene_"):
+                        def weg(k=k):
+                            j.kosten.remove(k)
+                            self.geaendert()
+                            self.kosten.refresh()
+                        ui.button(icon="delete", on_click=weg).props("flat round dense aria-label=Entfernen")
+                else:
+                    ui.label("wird aus „Zähler und Strom“ berechnet" if k.berechnung == "heizung" else "Pauschale je m²").classes("text-sm text-gray-600 dark:text-gray-400")
+            self.markiere(zeile, f"kosten:{k.id}", *(["strom"] if k.berechnung == "heizung" else []))
+        with ui.row().classes("items-center gap-3 nk-zeile"):
+            ui.label("Summe Mieteranteil").classes("w-48 font-medium")
+            ui.label().classes("w-40")
+            self.mieteranteil(None)
+        with ui.row().classes("items-center gap-3 mt-3"):
+            self.zahlfeld("Allgemeinstrom-Pauschale", j, "allgemeinstrom_satz", stellen=4, einheit="€/m² je Monat", breite="w-64")
+            neu = ui.input("Weitere Kostenart").props("dense outlined")
+
+            def dazu():
+                name = (neu.value or "").strip()
+                if not name:
+                    ui.notify("Bitte zuerst einen Namen eingeben.")
+                    return
+                nummer = 1 + max([int(k.id.split("_")[1]) for k in j.kosten if k.id.startswith("eigene_")] or [0])
+                j.kosten.append(Kostenart(id=f"eigene_{nummer}", name=name, bestaetigt=False))
+                self.geaendert()
+                self.kosten.refresh()
+            ui.button("Hinzufügen", on_click=dazu).props("outline")
+
+    def zaehler(self):
+        j = self.j
+        self.titel("Zählerstände", "Der Anfangsstand kommt aus dem Vorjahr. Solange ein Endstand fehlt, rechnet die Software mit einer Schätzung und kennzeichnet das Ergebnis als Entwurf.")
+        with ui.row().classes("items-center gap-3 mt-2"):
+            pfad = self.textfeld("Excel-Datei mit Ablesungen", j, "zaehlerdatei", "w-[32rem] max-w-full")
+            ui.button("Zählerstände einlesen", on_click=lambda: self.einlesen(pfad.value)).props("outline")
+        self.meldungen("zaehler")
+        for gruppe, name in [("wasser", "Wasser"), ("strom", "Strom"), ("waerme", "Wärmemenge")]:
+            with ui.column().classes("nk-block"):
+                ui.label(name).classes("nk-titel")
+                self._zaehlerzeilen(gruppe)
+        with ui.column().classes("nk-block"):
+            self._stromrechnung()
+
+    def _zaehlerzeilen(self, gruppe: str):
+        j = self.j
+        for z in [z for z in j.zaehler if z.gruppe == gruppe]:
+            with ui.row().classes("items-center gap-3 nk-zeile") as zeile:
+                ui.label(z.name).classes("w-56")
+                self.zahlfeld("Stand Anfang", z, "anfang", stellen=3, einheit=z.einheit)
+                self.zahlfeld("Stand Ende", z, "ende", stellen=3, einheit=z.einheit, leer_ok=True,
+                              platzhalter=f"ca. {zahl(endstand(j, z.id), 1)}" if z.vorjahr_verbrauch or z.prognose is not None else "").classes("nk-ziel")
+                lab = ui.label().classes("text-sm w-96")
+
+                def zeigen(z=z, lab=lab):
+                    v = endstand(j, z.id) - z.anfang
+                    vj = f", Vorjahr {zahl(z.vorjahr_verbrauch, 1 if z.einheit != 'MWh' else 3)}" if z.vorjahr_verbrauch is not None else ""
+                    lab.set_text(f"{'Verbrauch' if z.ende is not None else 'geschätzt'}: {zahl(v, 3)} {z.einheit}{vj}" + (f" ({z.prognose_text})" if z.ende is None and z.prognose_text else ""))
+                    lab.classes(replace="text-sm w-96 " + ("text-red-700 dark:text-red-300" if v < 0 else "" if z.ende is not None else "text-gray-600 dark:text-gray-400"))
+                self.folge(lab, zeigen)
+            self.markiere(zeile, f"zaehler:{z.id}")
+
+    def _stromrechnung(self):
+        s = self.j.strom
+        pruef = lambda: setattr(s, "bestaetigt", True)
+        self.titel("Stromrechnung", "Preise netto, wie auf der Rechnung. Der Rechnungsbetrag dient nur zur Kontrolle.")
+        with ui.row().classes("items-center gap-3 nk-zeile") as zeile:
+            self.textfeld("Versorger", s, "versorger", "w-48")
+            self.zahlfeld("Arbeitspreis netto", s, "arbeitspreis_netto", stellen=6, einheit="€/kWh", danach=pruef, breite="w-48")
+            self.zahlfeld("Grundpreis netto", s, "grundpreis_netto", einheit="€/Jahr", danach=pruef, breite="w-44")
+            self.zahlfeld("Gesamtverbrauch", s, "gesamt_kwh", stellen=3, einheit="kWh", danach=pruef, breite="w-44")
+            self.zahlfeld("Rechnungsbetrag brutto", s, "rechnungsbetrag", einheit="€", leer_ok=True, breite="w-48")
+            self.haken(s)
+        self.markiere(zeile, "strom")
+
+    def einlesen(self, pfad: str):
+        """Excel-Datei lesen, Änderungen zeigen, erst nach Bestätigung übernehmen."""
+        datei = Path((pfad or "").strip().strip('"'))
+        if not pfad or not datei.is_file():
+            ui.notify("Diese Datei wurde nicht gefunden. Bitte den vollständigen Pfad eintragen.", type="negative")
+            return
+        try:
+            plan = zaehlerimport.plane(self.j, zaehlerimport.lies(datei))
+        except PermissionError:
+            ui.notify("Die Datei ist gesperrt. Bitte in Excel schließen und noch einmal versuchen.", type="negative")
+            return
+        except Exception as f:  # beschädigte oder fremde Datei
+            ui.notify(f"Die Datei lässt sich nicht lesen: {f}", type="negative")
+            return
+        if not plan:
+            ui.notify("Alles ist schon auf dem Stand der Datei.")
+            return
+        spalten = [{"name": n, "label": t, "field": n, "align": "right" if n in ("alt", "neu") else "left"} for n, t in
+                   [("zaehler", "Zähler"), ("feld", "Feld"), ("tag", "Stichtag"), ("alt", "Bisher"), ("neu", "Neu"), ("herkunft", "Herkunft")]]
+        with ui.dialog(value=True) as d, ui.card().classes("max-w-none"):
+            ui.label(f"{len(plan)} Werte aus {datei.name}").classes("text-lg font-medium")
+            ui.table(columns=spalten, rows=zaehlerimport.zeilen(plan), row_key="nr").props("dense flat virtual-scroll").style("max-height:60vh")
+
+            def ja():
+                zaehlerimport.uebernehmen(self.j, plan)
+                self.geaendert()
+                d.close()
+                ui.navigate.to(f"/?jahr={self.j.jahr}&reiter=Zähler und Strom")
+            with ui.row():
+                ui.button("Übernehmen", on_click=ja)
+                ui.button("Abbrechen", on_click=d.close).props("flat")
+
+    @ui.refreshable_method
+    def mieter(self):
+        j = self.j
+        self.titel("Mieter", "Bei Ein- oder Auszug im Jahr das Datum anpassen und den nächsten Mieter hinzufügen. Alle Anteile werden dann tagesgenau berechnet.")
+        self.meldungen("mieter")
+        for i, m in enumerate(list(j.mieter)):
+            ok = lambda m=m: setattr(m, "bestaetigt", True)
+
+            def zeitraum(m=m):
+                """Neuer Zeitraum: Zahl der NK-Zahlungen folgt den bewohnten Monaten."""
+                m.monate, m.bestaetigt = bewohnte_monate(m.von, m.bis, j.jahr), True
+            with ui.column().classes("nk-block") as karte:
+                with ui.row().classes("items-center gap-3"):
+                    self.textfeld("Name", m, "name")
+                    self.textfeld("Anrede im Brief", m, "anrede", "w-48")
+                    self.textfeld("Straße", m, "strasse")
+                    self.textfeld("PLZ und Ort", m, "plz_ort")
+                with ui.row().classes("items-center gap-3"):
+                    self.datumsfeld("Mietbeginn", m, "von", danach=zeitraum)
+                    self.datumsfeld("Mietende", m, "bis", danach=zeitraum)
+                    self.zahlfeld("Personen", m, "personen", stellen=1, breite="w-28", danach=ok)
+                    self.zahlfeld("Kaltmiete", m, "kaltmiete", einheit="€/Monat", leer_ok=True, breite="w-44")
+                    self.zahlfeld("NK-Vorauszahlung", m, "vorauszahlung_monat", einheit="€/Monat", breite="w-44", danach=ok)
+                    anzahl = self.zahlfeld("Anzahl NK-Zahlungen", m, "monate", stellen=1, breite="w-44", danach=ok)
+                    self.folge(anzahl, lambda f=anzahl, m=m: f.set_value(zahl(m.monate, 1, False)))
+                    self.haken(m)
+
+                    def weg(m=m):
+                        j.mieter.remove(m)
+                        self.geaendert()
+                        self.mieter.refresh()
+                    with ui.dialog() as frage, ui.card():
+                        ui.label(f"{m.name} aus {j.jahr} entfernen?")
+                        with ui.row():
+                            ui.button("Entfernen", on_click=lambda f=frage, w=weg: (f.close(), w()))
+                            ui.button("Abbrechen", on_click=frage.close).props("flat")
+                    ui.button("Entfernen", on_click=frage.open).props("flat")
+            self.markiere(karte, f"mieter:{i}")
+
+        def dazu():
+            von = max((m.bis for m in j.mieter), default=date(j.jahr - 1, 12, 31))
+            von = date.fromordinal(von.toordinal() + 1)
+            if von.year != j.jahr:
+                von = date(j.jahr, 12, 31) if j.mieter else date(j.jahr, 1, 1)
+                if j.mieter:
+                    ui.notify("Bitte beim bisherigen Mieter zuerst das Mietende eintragen.")
+                    return
+            j.mieter.append(Mieter(name="Neuer Mieter", von=von, bis=date(j.jahr, 12, 31), monate=bewohnte_monate(von, date(j.jahr, 12, 31), j.jahr), plz_ort=j.objekt.plz_ort, strasse=j.objekt.strasse, bestaetigt=False))
+            self.geaendert()
+            self.mieter.refresh()
+        ui.button("Mieter hinzufügen", on_click=dazu).props("outline")
+
+        self.titel("Zwischenablesungen", "Zählerstände am Tag des Auszugs und am Tag vor dem Einzug. Ohne Ablesung verteilt die Software Wasser nach Tagen und Heizung nach Gradtagszahlen.")
+        for i, a in enumerate(list(j.zwischenablesungen)):
+            with ui.column().classes("nk-block") as karte:
+                with ui.row().classes("items-center gap-3"):
+                    self.datumsfeld("Abgelesen am", a, "datum")
+                    for zid in ZAEHLER_MIETER:
+                        z = j.z(zid)
+                        self.zahlfeld(z.name, a.staende, zid, stellen=3, einheit=z.einheit, leer_ok=True, breite="w-44")
+
+                    def weg(a=a):
+                        j.zwischenablesungen.remove(a)
+                        self.geaendert()
+                        self.mieter.refresh()
+                    ui.button("Entfernen", on_click=weg).props("flat")
+            self.markiere(karte, f"zwischen:{i}")
+
+        def ablesung():
+            ende = min((m.bis for m in j.mieter if m.bis < date(j.jahr, 12, 31)), default=date(j.jahr, 6, 30))
+            j.zwischenablesungen.append(Zwischenablesung(datum=ende))
+            self.geaendert()
+            self.mieter.refresh()
+        ui.button("Zwischenablesung hinzufügen", on_click=ablesung).props("outline")
+
+        o = j.objekt
+        self.titel("Haus und Vermieter")
+        with ui.column().classes("nk-block") as haus:
+            self._haus(o)
+        self.markiere(haus, "haus")
+
+    def _haus(self, o):
+        with ui.row().classes("items-center gap-3"):
+            self.zahlfeld("Gesamtwohnfläche", o, "gesamtflaeche", einheit="m²")
+            self.zahlfeld("Fläche Mietwohnung", o, "wohnflaeche", einheit="m²")
+            self.zahlfeld("Eure Personenzahl", o, "personen_vermieter", stellen=1)
+        with ui.row().classes("items-center gap-3"):
+            for name, feld in [("Vermieter", "vermieter"), ("Straße", "strasse"), ("PLZ und Ort", "plz_ort"), ("Ort im Briefkopf", "ort"), ("Telefon", "telefon"), ("E-Mail", "email"), ("Grußzeile", "gruss")]:
+                self.textfeld(name, o, feld)
+
+            def allein(ev):
+                o.allein = ev.value
+                self.geaendert()
+            ui.checkbox("Brief in Ich-Form, nur mit einer Unterschrift", value=o.allein, on_change=allein)
+
+    @ui.refreshable_method
+    def belege(self):
+        j = self.j
+        self.titel("Belege", "Ordner wählen, Dateien auswählen oder hineinziehen. Sie werden in die Ordnerstruktur des Jahres kopiert, die Originale bleiben liegen.")
+        self.meldungen("belege")
+        with ui.row().classes("items-start gap-4 nk-block"):
+            ziel = ui.select(BELEGORDNER, value=ORDNER[0], label="Ordner").props("dense outlined").classes("w-56")
+
+            async def hoch(ev):
+                try:
+                    b = ablage.beleg_ablegen(j, ev.file.name, await ev.file.read(), ziel.value)
+                except Konflikt as f:
+                    self.neu_laden(f)
+                    return
+                for v in erkennung.vorschlaege(ablage.beleg_pfad(j, b), b.ordner, j):
+                    self.vorschlag(v)
+                ui.notify(f"{b.datei} liegt jetzt in {b.ordner}.")
+                self.geaendert()
+                liste.refresh()
+            ui.upload(label="Dateien auswählen", multiple=True, auto_upload=True, on_upload=hoch).props("flat bordered").classes("w-96")
+            ui.button("Jahresordner öffnen", on_click=lambda: _oeffne(ablage.ordner(j.jahr))).props("outline")
+
+        @ui.refreshable
+        def liste():
+            nach_ordner = {}
+            for b in sorted(j.belege, key=lambda b: (b.ordner, b.datei)):
+                nach_ordner.setdefault(b.ordner, []).append(b)
+            for o in [*ORDNER[:-1], *[o for o in nach_ordner if o not in ORDNER[:-1]]]:
+                with ui.column().classes("nk-block gap-0") as block:
+                    ui.label(o).classes("nk-titel")
+                    if o not in nach_ordner:
+                        ui.label("Noch kein Beleg abgelegt.").classes("text-sm text-gray-600 dark:text-gray-400")
+                    for b in nach_ordner.get(o, []):
+                        belegzeile(b)
+                self.markiere(block, f"ordner:{o}")
+
+        def belegzeile(b):
+            with ui.row().classes("items-center gap-3 nk-zeile" + ("" if ablage.beleg_pfad(j, b).exists() else " nk-fehlt")):
+                ui.label(b.datei).classes("w-96 break-all")
+                ui.label(datum(b.hinzugefuegt)).classes("w-28 text-sm")
+                if not ablage.beleg_pfad(j, b).exists():
+                    ui.label("Die Datei fehlt im Ordner").classes("nk-meldung").style("flex-basis:auto")
+                    return
+                ui.button("Öffnen", on_click=lambda b=b: _oeffne(ablage.beleg_pfad(j, b))).props("flat dense")
+
+                def verschieben(ev, b=b):
+                    try:
+                        ablage.beleg_verschieben(j, b, ev.value)
+                    except Konflikt as f:
+                        self.neu_laden(f)
+                        return
+                    self.geaendert()
+                    liste.refresh()
+                ui.select(BELEGORDNER, value=b.ordner, label="Verschieben nach", on_change=verschieben).props("dense outlined").classes("w-52")
+        liste()
+
+    def vorschlag(self, v):
+        """Vorschlag der (künftigen) Beleg-Erkennung; wird nur nach Bestätigung übernommen."""
+        with ui.dialog(value=True) as d, ui.card():
+            ui.label(f"Erkannt: {v.ziel} = {zahl(v.wert, 3, False)} ({v.fundstelle})")
+            with ui.row():
+                def ja():
+                    erkennung.uebernehmen(self.j, v)
+                    self.geaendert()
+                    d.close()
+                ui.button("Übernehmen", on_click=ja)
+                ui.button("Verwerfen", on_click=d.close).props("flat")
+
+    def regeln(self):
+        j = self.j
+        self.titel("Rechenregeln", "Hinter jeder Regel steht, wie sich der Mieteranteil ändert, wenn du sie umlegst.")
+        block = ui.column().classes("nk-block gap-0")
+        for name in sichtbare_regeln(j):
+            text, erkl = REGEL_TEXT[name]
+            with block, ui.row().classes("items-center gap-3 nk-zeile"):
+                def setzen(ev, name=name):
+                    setattr(j.regeln, name, ev.value)
+                    self.geaendert()
+                ui.switch(value=getattr(j.regeln, name), on_change=setzen).props(f'aria-label="{text}"')
+                with ui.column().classes("gap-0 w-[34rem] max-w-full"):
+                    ui.label(text)
+                    ui.label(erkl).classes("text-sm text-gray-600 dark:text-gray-400")
+                lab = ui.label().classes("text-right w-28")
+
+                def zeigen(name=name, lab=lab):
+                    d = next(d for n, _, d in regelvergleich(j) if n == name)
+                    lab.set_text(("+" if d > 0 else "") + euro(d))
+                self.folge(lab, zeigen)
+
+    def erstellen(self):
+        j = self.j
+        self.titel("Abrechnung erstellen", "Erzeugt die Word-Abrechnung je Mieter, die Excel-Datei mit Formeln und das Dashboard als HTML-Datei im Ordner „Ausgabe“.")
+
+        status = ui.column().classes("nk-liste")
+
+        def zeigen():
+            status.clear()
+            with status:
+                if self.e.ist_entwurf:
+                    ui.label("Es fehlen noch Angaben. Die Dateien bekommen den Zusatz „ENTWURF“.").classes("font-medium")
+                for h in sorted((h for h in self.e.hinweise if h.stufe != "info"), key=lambda h: h.stufe != "fehlt"):
+                    with ui.row().classes(f"items-start gap-3 no-wrap nk-{h.stufe}"):
+                        ui.icon("error" if h.stufe == "fehlt" else "help").classes("text-xl").style(f"color:var(--{'fehlt' if h.stufe == 'fehlt' else 'warn'})")
+                        ui.label(h.text).classes("grow")
+                        if h.reiter in dashboard.REITER:
+                            ui.button(f"{dashboard.REITER[h.reiter]} öffnen", on_click=lambda n=dashboard.REITER[h.reiter]: self.gehe_zu(n)).props("flat dense")
+                if not any(h.stufe != "info" for h in self.e.hinweise):
+                    with ui.row().classes("items-center gap-3 nk-ok"):
+                        ui.icon("check_circle").classes("text-xl")
+                        ui.label("Alles vollständig. Die Abrechnung kann verschickt werden.")
+        self.folge(status, zeigen)
+        with ui.row().classes("items-center gap-3 nk-block"):
+            self.datumsfeld("Datum im Brief", j, "erstellt_am", leer_ok=True)
+            ui.label("leer = heute").classes("text-sm text-gray-600 dark:text-gray-400")
+
+            def los():
+                try:
+                    dateien = ausgabe.erzeuge(ablage, j)
+                except PermissionError as f:
+                    ui.notify(f"{Path(f.filename).name} ist noch in Word oder Excel geöffnet. Bitte schließen und noch einmal versuchen.", type="negative", timeout=8000)
+                    return
+                ergebnis.clear()
+                with ergebnis:
+                    for p in dateien:
+                        with ui.row().classes("items-center"):
+                            ui.label(p.name)
+                            ui.button("Öffnen", on_click=lambda p=p: _oeffne(p)).props("flat dense")
+                ui.notify("Die Dateien liegen im Ordner „Ausgabe“.", type="positive")
+            ui.button("Dateien erstellen", on_click=los)
+            ui.button("Ausgabeordner öffnen", on_click=lambda: _oeffne(ablage.ordner(j.jahr) / "Ausgabe")).props("outline")
+        ergebnis = ui.column().classes("gap-1 mt-2")
+
+
+def ergebnisleiste(s: Seite, details) -> None:
+    """Immer sichtbare Leiste unten: Rückerstattung (grün) oder Nachforderung (rot) je Mieter."""
+    with ui.footer().classes("p-0 gap-0 justify-end").style("background:var(--tief)") as fuss:
+        @ui.refreshable
+        def leiste():
+            e = s.e
+            for m in e.mieter:
+                zurueck = m.saldo >= 0
+                with ui.row().classes("items-center gap-6 px-5 py-2 text-white no-wrap").style(f"background:{'#3f7d1a' if zurueck else '#b3261e'}"):
+                    with ui.column().classes("gap-0"):
+                        ui.label("Rückerstattung:" if zurueck else "Nachforderung:").classes("font-bold")
+                        ui.label(m.mieter.name + (" (vorläufig)" if e.ist_entwurf else "")).classes("text-xs")
+                        ui.button("Details", icon="chevron_right", on_click=details).props("flat dense size=sm color=white padding=none")
+                    ui.label(euro(abs(m.saldo))).classes("text-3xl font-bold whitespace-nowrap")
+        leiste()
+    s.live.append((fuss, leiste.refresh))
+
+
+def _neues_jahr(jahr: int) -> None:
+    try:
+        ablage.neues_jahr(jahr)
+    except (FileExistsError, FileNotFoundError) as f:
+        ui.notify(str(f), type="negative")
+        return
+    ui.navigate.to(f"/?jahr={jahr}")
+
+
+@ui.page("/", title="Nebenkostenabrechnung")
+def hauptseite(jahr: int | None = None, reiter: str = "Übersicht"):
+    jahre = ablage.jahre()
+    if not jahre:
+        ui.label("Es gibt noch keine Daten. Die Datei erstdaten/2025.json fehlt.")
+        return
+    jahr = jahr if jahr in jahre else jahre[-1]
+    ui.button.default_props("no-caps")
+    s = Seite(jahr)
+    ui.colors(primary="#0b7285")
+    ui.dark_mode(None)
+    ui.add_css(CSS.read_text(encoding="utf-8"))
+    alle = [("Übersicht", s.uebersicht, ""), ("Kosten", s.kosten, "kosten"), ("Zähler und Strom", s.zaehler, "zaehler"), ("Mieter", s.mieter, "mieter"),
+            ("Belege", s.belege, "belege"), ("Rechenregeln", s.regeln, ""), ("Abrechnung erstellen", s.erstellen, "")]
+    with ui.header().classes("nk-kopf gap-0"):
+        with ui.row().classes("items-center w-full gap-4"):
+            ui.label("Nebenkostenabrechnung").classes("nk-marke")
+            ui.select(jahre, value=jahr, label="Jahr", on_change=lambda ev: ui.navigate.to(f"/?jahr={ev.value}")).props("dense outlined").classes("w-28")
+            ui.button(f"{jahre[-1] + 1} anlegen", on_click=lambda: _neues_jahr(jahre[-1] + 1)).props("outline color=white")
+            summe = ui.label().classes("ml-auto")
+            s.folge(summe, lambda: summe.set_text(f"Mieteranteil {euro(s.e.summe_mieter)}{' (Entwurf)' if s.e.ist_entwurf else ''}"))
+        with ui.tabs().props("align=left no-caps").classes("w-full") as tabs:
+            for name, _, schluessel in alle:
+                with ui.tab(name):
+                    if schluessel:
+                        s.zahl_am_reiter(schluessel)
+    s.gehe_zu = tabs.set_value
+    ergebnisleiste(s, lambda: tabs.set_value("Übersicht"))
+    start = reiter if reiter in [n for n, _, _ in alle] else "Übersicht"
+    with ui.tab_panels(tabs, value=start, animated=False, keep_alive=True).classes("w-full"):
+        for name, inhalt, _ in alle:
+            with ui.tab_panel(name).classes("p-0"):
+                if inhalt == s.uebersicht:
+                    inhalt()
+                else:
+                    with ui.column().classes("nk-inhalt gap-4 pt-2"):
+                        inhalt()
+
+
+def starte(wurzel: Path | None = None, port: int = 8765, zeigen: bool = True) -> None:
+    global ablage
+    with socket.socket() as so:
+        if so.connect_ex(("127.0.0.1", port)) == 0:
+            print("Die Software läuft bereits. Der Browser wird geöffnet.")
+            if zeigen:
+                webbrowser.open(f"http://127.0.0.1:{port}")
+            return
+    ablage = Ablage(wurzel)
+    ablage.erstdaten_uebernehmen()
+    # Nur auf diesem Rechner erreichbar, nicht im Heimnetz
+    ui.run(host="127.0.0.1", port=port, title="Nebenkostenabrechnung", language="de", reload=False, show=zeigen)

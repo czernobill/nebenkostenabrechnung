@@ -24,6 +24,13 @@ if errorlevel 1 (
   if errorlevel 1 goto fehler
 )
 
+python -c "import pypdf" >nul 2>nul
+if errorlevel 1 (
+  echo Neue Bestandteile werden installiert. Das dauert einen Moment.
+  call "%CONDA_BAT%" env update -n nebenkosten -f environment.yml
+  if errorlevel 1 goto fehler
+)
+
 echo Die Oberflaeche oeffnet sich im Browser: http://127.0.0.1:8765
 echo Dieses Fenster offen lassen. Zum Beenden schliessen.
 python main.py

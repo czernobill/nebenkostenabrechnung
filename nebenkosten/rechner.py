@@ -249,6 +249,11 @@ def berechne(j: Jahr) -> Ergebnis:
     w["hz_ww"] = (s.arbeitspreis_netto * w["kwh"] + w["grundpreis"]) * (1 + s.mwst)
     schritt(B, "Stromkosten Heizung + Warmwasser",
             f"({zahl(s.arbeitspreis_netto, 6, False)} € × {zahl(w['kwh'], 1)} kWh + {euro(w['grundpreis'])}) × {zahl(1 + s.mwst, 2)}", euro(w["hz_ww"]))
+    if r.gutschriften_abziehen and (s.bonus or s.netzpauschale):
+        voll = w["hz_ww"]
+        w["gutschrift"] = s.bonus * w["quote"] + s.netzpauschale
+        w["hz_ww"] = voll - w["gutschrift"]
+        schritt(B, "abzüglich Gutschriften", f"{euro(voll)} − {euro(s.bonus)} Bonus × {prozent(w['quote'], 2)} − {euro(s.netzpauschale)} Netzentgelt-Pauschale", euro(w["hz_ww"]))
     waerme = v["wmz_eg"] + v["wmz_og"] + v["wmz_boiler"]
     w["anteil_boiler"] = _teile(v["wmz_boiler"], waerme)
     w["k_ww"] = w["hz_ww"] * w["anteil_boiler"]
@@ -417,6 +422,9 @@ def _pruefe_eingaben(j: Jahr, w: dict, v: dict, hin: list[Hinweis]) -> None:
     # ------------------------------------------------------------------ Zähler
     if not j.strom.bestaetigt:
         neu("fehlt", "Strompreise und Gesamtverbrauch stammen aus dem Vorjahr und sind noch nicht geprüft.", "zaehler", ["strom"])
+    if (j.strom.bonus or j.strom.netzpauschale) and not j.regeln.gutschriften_abziehen:
+        neu("warnung", f"Die Stromrechnung enthält Gutschriften ({euro(j.strom.bonus)} Bonus, {euro(j.strom.netzpauschale)} Netzentgelt-Pauschale), die nicht an die Mieter weitergegeben werden. "
+            "Einstellbar unter „Rechenregeln“.", "zaehler", ["strom"], "Gutschriften werden nicht weitergegeben")
     optional = _optionale_zaehler(j)
     fehlt = [z for z in j.zaehler if z.ende is None and z.id not in optional]
     if fehlt:
@@ -531,6 +539,8 @@ REGEL_TEXT = {
                             "Aus: Der ganze Grundpreis des Stromvertrags zählt zur Heizung. An: nur der kWh-Anteil des WAGO-Zählers."),
     "allgemeinstrom_aus_wago": ("Allgemeinstrom aus dem WAGO-Zähler herausrechnen",
                                 "Aus: WAGO zählt komplett als Heizungsanlage. An: Nur Wärmepumpe (Shelly) und Zirkulation zählen zur Heizung."),
+    "gutschriften_abziehen": ("Strom-Gutschriften von den Heizkosten abziehen",
+                              "An: Die Netzentgelt-Pauschale (§ 14a EnWG) zählt ganz zur Heizung, der Bonus mit dem kWh-Anteil der Heizung."),
     "allgemeinwasser_voll": ("Allgemeinwasser vollständig auf beide Wohnungen verteilen",
                              "Aus: wie in der Excel 2025, ein kleiner Rest bleibt bei euch. An: Der Rest wird voll nach Verbrauch verteilt."),
     "leerstand_als_person": ("Leerstand als eine Person zählen",

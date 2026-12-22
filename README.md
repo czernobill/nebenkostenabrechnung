@@ -19,6 +19,12 @@ Von Hand: `conda env create -f environment.yml`, dann `conda activate nebenkoste
 
 Jede Eingabe wird sofort gespeichert.
 
+## Rechnungen auslesen
+
+Unter „Unterlagen einlesen“ PDF-Rechnungen auswählen. Die Software zeigt jeden Wert neben dem bisherigen, prüft Summen, Zeitraum und Jahr und übernimmt nur, was angehakt ist. Die Belege landen mit Rechnungsnummer und Datum im passenden Ordner, ersetzte Rechnungen in `alt`.
+
+Erkannt werden MVV Energie / Stadt Mannheim, Naturwerke, Mecklenburgische (Gebäude) und die Grundsteuer im DKB-Kontoauszug. Weitere Absender: eine Funktion in `erkennung.py`. Scans und Fotos werden noch nicht gelesen.
+
 ## Zählerstände aus Excel
 
 Unter „Zähler und Strom“ liest „Zählerstände einlesen“ eine monatlich gepflegte Excel-Datei (nur lesend, Aufbau in `zaehlerimport.py`) und zeigt alle Änderungen vor dem Übernehmen.
@@ -65,4 +71,4 @@ Diese Dateien enthalten Namen, Adressen, Unterschriften oder Belege und sind per
 | `nebenkosten/export_word.py`, `export_excel.py`, `dashboard.py` | Ausgaben |
 | `nebenkosten/vorlagen/abrechnung_neutral.docx` | Word-Vorlage mit Platzhaltern wie `{{SUMME}}`, in Word änderbar. Eine eigene Fassung als `abrechnung.docx` hat Vorrang |
 | `nebenkosten/oberflaeche.py` | Browser-Oberfläche |
-| `nebenkosten/erkennung.py` | Schnittstelle für die spätere Foto- und PDF-Erkennung |
+| `nebenkosten/erkennung.py` | Auslesen der PDF-Rechnungen |

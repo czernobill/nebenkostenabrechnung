@@ -1,6 +1,8 @@
 """Deutsche Zahlen- und Datumsformate, kaufmännisches Runden."""
 from __future__ import annotations
 
+import re
+
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -45,7 +47,7 @@ def lies_zahl(text) -> float | None:
         return None
     if "," in t:
         t = t.replace(".", "").replace(",", ".")
-    elif t.count(".") > 1:
+    elif re.fullmatch(r"-?[1-9]\d{0,2}(\.\d{3})+", t):  # 5.741 ist fünftausend…
         t = t.replace(".", "")
     wert = float(t)
     if wert != wert or wert in (float("inf"), float("-inf")):

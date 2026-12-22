@@ -143,6 +143,7 @@ def folgejahr(alt: Jahr) -> Jahr:
         z.anfang, z.ende = (0.0, None) if z.id == "zirkulation" else (ende, None)
     neu.strom.bestaetigt = False
     neu.strom.rechnungsbetrag = None
+    neu.strom.bonus = 0
     # Wer am 31.12. noch wohnte, wird übernommen
     neu.mieter = [m for m in neu.mieter if m.bis >= date(alt.jahr, 12, 31)]
     for m in neu.mieter:

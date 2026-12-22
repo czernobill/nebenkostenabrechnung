@@ -203,3 +203,82 @@ def test_vergleich_zum_vorjahr(j25, j26):
     e = berechne(j26)
     v = vorjahresvergleich(e, e.mieter[0], vor)["grundsteuer"]
     assert v[0].anteil == pytest.approx(0.1) and v[1].anteil == pytest.approx(0.1, abs=0.001)
+
+
+# ------------------------------------------------ Belegerkennung (erfundene Rechnungstexte)
+MVV = """Rechnung Nr. 111222333
+Mannheim, 05.01.2027
+Ihr Verbrauch und Ihre Kosten vom 01.01.2026 bis zum 31.12.2026
+Wasser 100 m³ 300,00EUR
+MVV Energie AG
+1.000,50EURGesamtsumme netto 980,87 EUR; MwSt. 19,63 EUR
+Ihre Wasserkosten (brutto, inkl. MwSt. 7%) 300,00EUR
+01.01.26 30.06.26 Schmutzwassergebühr 181 2,00000 EUR/m³ 50,000 m³ 100,00 EUR
+01.07.26 31.12.26 Schmutzwassergebühr 184 3,00000 EUR/m³ 50,000 m³ 150,50 EUR
+01.01.26 31.12.26 Niederschlagswassergebühr 365 1,00000 EUR/m2/a 150,00 m2 150,00 EUR
+Abfallentsorgungsgebühren gesamt: 300,00
+"""
+STROM = """Naturwerke GmbH
+Zusammenfassung für den Zeitraum 01.01.2026 – 31.12.2026
+Ihre Energiekosten für 2.000 kWh {energie} EUR
+Neukundenbonus -100,00 EUR
+Rechnungsnummer
+{nr}
+{tag}. Januar 2027
+01.01.2026 – 31.12.2026 2.000 kWh 25,00 ct/kWh 500,00 EUR
+01.01.2026 – 31.12.2026 365 Tag(e) 100,00 EUR/Jahr 100,00 EUR
+{pausch}Summe netto 1,00 EUR
+"""
+KONTO = """Export Umsatzliste
+16.11.26 Stadt Mannheim
+123/Grundsteuer B 2026 Musterweg
+-1.232,28
+17.08.26 Stadt Mannheim
+123/Grundsteuer B 2026 Musterweg
+-232,25
+17.04.25 STADT MANNHEIM
+123 Grundsteuer
+-24,89
+18.04.25 Supermarkt
+-99,99
+"""
+
+
+def test_mvv_rechnung_mit_preiswechsel():
+    from nebenkosten import erkennung as er
+    d = er._mvv(MVV)
+    assert {w.ziel.split(":")[1]: w.wert for w in d.werte} == {"trinkwasser": 300, "schmutzwasser": 250.5, "niederschlagswasser": 150, "stadtraumservice": 300}
+    assert d.jahr == 2026 and d.datum == date(2027, 1, 5) and all(ok for ok, _ in d.pruefungen)
+
+
+def test_stromkorrektur_ersetzt_alte_rechnung(j26):
+    from nebenkosten import erkennung as er
+    alt = er._naturwerke(STROM.format(energie="714,00", nr="1111111", tag="8", pausch=""))
+    neu = er._naturwerke("Wir haben die\\nRechnung für Ihren Stromverbrauch korrigiert.\\n".replace("\\n", "\n")
+                         + STROM.format(energie="595,00", nr="2222222", tag="28", pausch="Netz Pauschale §14a EnWG\n01.01.2026 – 31.12.2026 -100,00 EUR\n"))
+    liste, pruefungen = er.vorschlaege(j26, [neu, alt])
+    er.uebernehmen(j26, [v for v in liste if v.auswaehlen])
+    s = j26.strom
+    assert (s.arbeitspreis_netto, s.grundpreis_netto, s.gesamt_kwh, s.bonus, s.netzpauschale, s.rechnungsbetrag) == (0.25, 100, 2000, 100, 119, 714)
+    assert neu.korrektur and next(k for k in j26.kosten if k.id == "heizung").rechnungsdatum == date(2027, 1, 28)
+    assert [v.auswaehlen for v in liste] == [True] * 6 + [False] * 6
+    j26.strom.gesamt_kwh = 10 * berechne(j26).w["kwh"]
+    vorher = berechne(j26).w["hz_ww"]
+    j26.regeln.gutschriften_abziehen = True
+    assert vorher - berechne(j26).w["hz_ww"] == pytest.approx(100 / 10 + 119)
+
+
+def test_kontoauszug_nach_steuerjahr_und_falsches_jahr(j26):
+    from nebenkosten import erkennung as er
+    d = er._grundsteuer_kontoauszug(KONTO)
+    assert {j: w[0].wert for j, w in d.werte_je_jahr.items()} == {2026: 1464.53, 2025: 24.89}
+    liste, pruefungen = er.vorschlaege(j26, [d])
+    assert liste[0].wert.wert == 1464.53 and any(not ok and "2 von 4" in t for ok, t in pruefungen)
+    j26.jahr = 2030
+    assert er.vorschlaege(j26, [d])[0] == []
+
+
+def test_unlesbare_dateien():
+    from nebenkosten import erkennung as er
+    assert er.erkenne(b"\xff\xd8 Foto")[0] is None and er.erkenne(b"%PDF-1.4 kaputt")[0] is None
+    assert lies_zahl("5.741") == 5741 and lies_zahl("0.272") == 0.272 and lies_zahl("35.61") == 35.61

@@ -98,5 +98,5 @@ ul.hinweise li.fehlt{background:var(--fehlt-bg);box-shadow:inset 4px 0 0 var(--f
 {% for name, an, d in regeln %}<tr><td>{{ name }}</td><td>{{ "an" if an else "aus" }}</td><td class="num">{{ "+" if d > 0 }}{{ d|euro }}</td></tr>{% endfor %}</table></div></details></section>
 
 <section><h2>Belege</h2>
-{% if belege %}<div class="scroll"><table><tr><th>Ordner</th><th>Datei</th><th>Abgelegt</th></tr>{% for o, liste in belege.items() %}{% for b in liste %}<tr><td>{{ o }}</td><td>{{ b.datei }}</td><td>{{ b.hinzugefuegt|datum }}</td></tr>{% endfor %}{% endfor %}</table></div>{% else %}<p class="leise">Für {{ j.jahr }} sind noch keine Belege abgelegt.</p>{% endif %}</section>
+{% if belege %}<div class="scroll"><table><tr><th>Ordner</th><th>Datei</th><th>Aussteller</th><th>Nummer</th><th>Rechnungsdatum</th><th>Zeitraum</th></tr>{% for o, liste in belege.items() %}{% for b in liste %}<tr><td>{{ o }}</td><td>{{ b.datei }}</td><td>{{ b.aussteller or "–" }}</td><td>{{ b.nummer or "–" }}</td><td>{{ b.rechnungsdatum|datum }}</td><td>{{ b.zeitraum or "–" }}</td></tr>{% endfor %}{% endfor %}</table></div>{% else %}<p class="leise">Für {{ j.jahr }} sind noch keine Belege abgelegt.</p>{% endif %}</section>
 </main></body></html>

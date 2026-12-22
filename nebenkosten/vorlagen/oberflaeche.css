@@ -19,3 +19,4 @@ body,body.body--dark{background:var(--grund);color:var(--text);font-family:"Sego
 .nk-meldung{flex-basis:100%;font-size:13px;font-weight:600;color:var(--warn);white-space:pre-line;margin-top:-4px}.nk-fehlt .nk-meldung{color:var(--fehlt)}
 .nk-liste{width:100%;gap:6px}.nk-liste>div{border-radius:4px;padding:9px 14px;width:100%}
 .nk-ok{background:var(--gut-bg);color:var(--gut);font-weight:600}
+.nk-tabelle{border-collapse:collapse;width:100%}.nk-tabelle th{text-align:left;font-size:13px;font-weight:600;opacity:.75}.nk-tabelle th,.nk-tabelle td{padding:7px 12px 7px 0;border-bottom:1px solid var(--linie)}

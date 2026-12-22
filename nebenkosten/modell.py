@@ -90,7 +90,9 @@ class Strom(Basis):
     grundpreis_netto: float = 0
     mwst: float = 0.19
     gesamt_kwh: float = 0
-    rechnungsbetrag: float | None = None
+    rechnungsbetrag: float | None = None  # brutto, vor Bonus und Pauschale
+    bonus: float = 0  # Neukundenbonus brutto
+    netzpauschale: float = 0  # Netzentgelt-Pauschale § 14a EnWG brutto, für die Wärmepumpe
     bestaetigt: bool = True
 
 
@@ -106,6 +108,7 @@ class Regeln(Basis):
     allgemeinstrom_aus_wago: bool = False
     allgemeinwasser_voll: bool = False
     leerstand_als_person: bool = True
+    gutschriften_abziehen: bool = False
     # Nur zum Nachrechnen der verschickten Abrechnung 2025:
     prozente_runden: bool = False
 
@@ -123,6 +126,10 @@ class Beleg(Basis):
     ordner: str
     original: str
     hinzugefuegt: date
+    aussteller: str = ""
+    nummer: str = ""
+    rechnungsdatum: date | None = None
+    zeitraum: str = ""
 
 
 class Jahr(Basis):

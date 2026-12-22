@@ -325,13 +325,15 @@ class Seite:
     def _stromrechnung(self):
         s = self.j.strom
         pruef = lambda: setattr(s, "bestaetigt", True)
-        self.titel("Stromrechnung", "Preise netto, wie auf der Rechnung. Der Rechnungsbetrag dient nur zur Kontrolle.")
+        self.titel("Stromrechnung", "Preise netto, wie auf der Rechnung. Der Bruttobetrag dient nur zur Kontrolle.")
         with ui.row().classes("items-center gap-3 nk-zeile") as zeile:
             self.textfeld("Versorger", s, "versorger", "w-48")
             self.zahlfeld("Arbeitspreis netto", s, "arbeitspreis_netto", stellen=6, einheit="€/kWh", danach=pruef, breite="w-48")
             self.zahlfeld("Grundpreis netto", s, "grundpreis_netto", einheit="€/Jahr", danach=pruef, breite="w-44")
             self.zahlfeld("Gesamtverbrauch", s, "gesamt_kwh", stellen=3, einheit="kWh", danach=pruef, breite="w-44")
-            self.zahlfeld("Rechnungsbetrag brutto", s, "rechnungsbetrag", einheit="€", leer_ok=True, breite="w-48")
+            self.zahlfeld("Kosten brutto vor Gutschriften", s, "rechnungsbetrag", einheit="€", leer_ok=True, breite="w-60")
+            self.zahlfeld("Neukundenbonus brutto", s, "bonus", einheit="€", breite="w-48")
+            self.zahlfeld("Netzentgelt-Pauschale brutto", s, "netzpauschale", einheit="€", breite="w-56")
             self.haken(s)
         self.markiere(zeile, "strom")
 
@@ -476,8 +478,9 @@ class Seite:
                 except Konflikt as f:
                     self.neu_laden(f)
                     return
-                for v in erkennung.vorschlaege(ablage.beleg_pfad(j, b), b.ordner, j):
-                    self.vorschlag(v)
+                dok, _ = erkennung.erkenne(ablage.beleg_pfad(j, b).read_bytes())
+                if dok:
+                    erkennung.beschrifte(b, dok, j.jahr)
                 ui.notify(f"{b.datei} liegt jetzt in {b.ordner}.")
                 self.geaendert()
                 liste.refresh()
@@ -501,7 +504,7 @@ class Seite:
         def belegzeile(b):
             with ui.row().classes("items-center gap-3 nk-zeile" + ("" if ablage.beleg_pfad(j, b).exists() else " nk-fehlt")):
                 ui.label(b.datei).classes("w-96 break-all")
-                ui.label(datum(b.hinzugefuegt)).classes("w-28 text-sm")
+                ui.label(", ".join(x for x in [b.aussteller, b.nummer, datum(b.rechnungsdatum) if b.rechnungsdatum else ""] if x) or f"abgelegt {datum(b.hinzugefuegt)}").classes("w-80 text-sm")
                 if not ablage.beleg_pfad(j, b).exists():
                     ui.label("Die Datei fehlt im Ordner").classes("nk-meldung").style("flex-basis:auto")
                     return
@@ -518,17 +521,115 @@ class Seite:
                 ui.select(BELEGORDNER, value=b.ordner, label="Verschieben nach", on_change=verschieben).props("dense outlined").classes("w-52")
         liste()
 
-    def vorschlag(self, v):
-        """Vorschlag der (künftigen) Beleg-Erkennung; wird nur nach Bestätigung übernommen."""
-        with ui.dialog(value=True) as d, ui.card():
-            ui.label(f"Erkannt: {v.ziel} = {zahl(v.wert, 3, False)} ({v.fundstelle})")
-            with ui.row():
+    # --------------------------------------------------- Unterlagen einlesen
+    def unterlagen(self):
+        j = self.j
+        self.titel("Unterlagen einlesen", f"Rechnungen und Zählerstände für {j.jahr} auslesen, prüfen und übernehmen. Alles geschieht auf diesem PC.")
+        eingelesen: list[dict] = []  # {"name", "inhalt", "beleg", "dok", "grund"}
+
+        with ui.column().classes("nk-block"):
+            ui.label("1. Rechnungen").classes("nk-titel")
+            ui.label("PDF-Rechnungen von MVV, Naturwerke und Mecklenburgischer sowie der DKB-Kontoauszug zur Grundsteuer werden erkannt. Mehrere Dateien auf einmal sind möglich.").classes("text-sm max-w-3xl")
+            with ui.row().classes("items-start gap-4"):
+                hochladen = ui.upload(label="Rechnungen auswählen", multiple=True, auto_upload=True).props('flat bordered accept=".pdf"').classes("w-96")
+                abgelegte = ui.button("Schon abgelegte Belege auslesen").props("outline")
+            ergebnis = ui.column().classes("w-full gap-2")
+
+        def dazu(name, inhalt, beleg=None):
+            if any(x["inhalt"] == inhalt for x in eingelesen):
+                return
+            dok, grund = erkennung.erkenne(inhalt)
+            eingelesen.append({"name": name, "inhalt": inhalt, "beleg": beleg, "dok": dok, "grund": grund})
+
+        async def hoch(ev):
+            dazu(ev.file.name, await ev.file.read())
+            zeigen()
+
+        def alte():
+            for b in j.belege:
+                pfad = ablage.beleg_pfad(j, b)
+                if b.ordner != "alt" and pfad.exists():
+                    dazu(b.datei, pfad.read_bytes(), b)
+            if not eingelesen:
+                ui.notify("Für dieses Jahr sind noch keine Belege abgelegt.")
+            zeigen()
+        hochladen.on_upload(hoch)
+        abgelegte.on_click(alte)
+
+        def zeigen():
+            ergebnis.clear()
+            erkannt = [x for x in eingelesen if x["dok"]]
+            liste, pruefungen = erkennung.vorschlaege(j, [x["dok"] for x in erkannt])
+            with ergebnis:
+                for x in eingelesen:
+                    if not x["dok"]:
+                        self._pruefzeile(False, f"{x['name']}: {x['grund']} Den Beleg kannst du unter „Belege“ ablegen.")
+                for ok, text in pruefungen:
+                    self._pruefzeile(ok, text)
+                if not liste:
+                    return
+                haken = []
+                with ui.element("table").classes("nk-tabelle"):
+                    with ui.element("tr"):
+                        for t in ("Übernehmen", "Wert", "Aus der Rechnung", "Bisher", "Quelle"):
+                            with ui.element("th"):
+                                ui.label(t)
+                    for v in liste:
+                        with ui.element("tr"):
+                            with ui.element("td"):
+                                haken.append((ui.checkbox(value=v.auswaehlen).props(f'dense aria-label="{v.wert.name} übernehmen"'), v))
+                            with ui.element("td"):
+                                ui.label(v.wert.name)
+                            with ui.element("td"):
+                                ui.label(self._wert(v.wert.wert, v.wert.einheit)).classes("font-medium")
+                            with ui.element("td"):
+                                ui.label(self._wert(v.bisher, v.wert.einheit))
+                            with ui.element("td"):
+                                ui.label(f"{v.dokument.aussteller}, {datum(erkennung.rechnungsdatum(v.dokument, j.jahr))}: {v.wert.fundstelle}" + (f" ({v.bemerkung})" if v.bemerkung else "")).classes("text-sm")
+
                 def ja():
-                    erkennung.uebernehmen(self.j, v)
+                    gewaehlt = [v for box, v in haken if box.value]
+                    try:
+                        for x in erkannt:
+                            meine = [v for v in liste if v.dokument is x["dok"]]
+                            if not meine:
+                                continue  # gehört zu einem anderen Jahr
+                            ordner = x["dok"].ordner if any(v.auswaehlen for v in meine) else "alt"
+                            if x["beleg"] is None:
+                                x["beleg"] = ablage.beleg_ablegen(j, x["name"], x["inhalt"], ordner)
+                            erkennung.beschrifte(x["beleg"], x["dok"], j.jahr)
+                        erkennung.uebernehmen(j, gewaehlt)
+                    except Konflikt as f:
+                        self.neu_laden(f)
+                        return
                     self.geaendert()
-                    d.close()
-                ui.button("Übernehmen", on_click=ja)
-                ui.button("Verwerfen", on_click=d.close).props("flat")
+                    ui.navigate.to(f"/?jahr={j.jahr}&reiter=Unterlagen einlesen&fertig={len(gewaehlt)}")
+                ui.button("Ausgewählte Werte übernehmen und Belege ablegen", on_click=ja)
+
+        with ui.column().classes("nk-block"):
+            ui.label("2. Zählerstände").classes("nk-titel")
+            with ui.row().classes("items-center gap-3"):
+                pfad = self.textfeld("Excel-Datei mit Ablesungen", j, "zaehlerdatei", "w-[32rem] max-w-full")
+                ui.button("Zählerstände einlesen", on_click=lambda: self.einlesen(pfad.value)).props("outline")
+        with ui.column().classes("nk-block"):
+            ui.label("3. Prüfen und erstellen").classes("nk-titel")
+            stand = ui.label()
+
+            def fertig():
+                n = len({z for h in self.e.hinweise if h.stufe == "fehlt" for z in (h.ziele or (h.text,))})
+                stand.set_text("Alle nötigen Angaben sind da." if n == 0 else f"Noch {n} {'Angabe fehlt' if n == 1 else 'Angaben fehlen'} oder {'ist' if n == 1 else 'sind'} nicht geprüft.")
+            self.folge(stand, fertig)
+            ui.button("Zur Abrechnung", on_click=lambda: self.gehe_zu("Abrechnung erstellen")).props("outline")
+
+    @staticmethod
+    def _wert(w, einheit) -> str:
+        return "–" if w is None else euro(w) if einheit == "€" else f"{zahl(w, 6, False)} {einheit}"
+
+    @staticmethod
+    def _pruefzeile(ok: bool, text: str) -> None:
+        with ui.row().classes("items-start gap-3 no-wrap px-3 py-2 rounded " + ("nk-ok" if ok else "nk-warnung")).style("font-weight:400"):
+            ui.icon("check_circle" if ok else "help").classes("text-xl")
+            ui.label(text)
 
     def regeln(self):
         j = self.j
@@ -623,7 +724,7 @@ def _neues_jahr(jahr: int) -> None:
 
 
 @ui.page("/", title="Nebenkostenabrechnung")
-def hauptseite(jahr: int | None = None, reiter: str = "Übersicht"):
+def hauptseite(jahr: int | None = None, reiter: str = "Übersicht", fertig: int | None = None):
     jahre = ablage.jahre()
     if not jahre:
         ui.label("Es gibt noch keine Daten. Die Datei erstdaten/2025.json fehlt.")
@@ -634,7 +735,7 @@ def hauptseite(jahr: int | None = None, reiter: str = "Übersicht"):
     ui.colors(primary="#0b7285")
     ui.dark_mode(None)
     ui.add_css(CSS.read_text(encoding="utf-8"))
-    alle = [("Übersicht", s.uebersicht, ""), ("Kosten", s.kosten, "kosten"), ("Zähler und Strom", s.zaehler, "zaehler"), ("Mieter", s.mieter, "mieter"),
+    alle = [("Übersicht", s.uebersicht, ""), ("Unterlagen einlesen", s.unterlagen, ""), ("Kosten", s.kosten, "kosten"), ("Zähler und Strom", s.zaehler, "zaehler"), ("Mieter", s.mieter, "mieter"),
             ("Belege", s.belege, "belege"), ("Rechenregeln", s.regeln, ""), ("Abrechnung erstellen", s.erstellen, "")]
     with ui.header().classes("nk-kopf gap-0"):
         with ui.row().classes("items-center w-full gap-4"):
@@ -649,6 +750,8 @@ def hauptseite(jahr: int | None = None, reiter: str = "Übersicht"):
                     if schluessel:
                         s.zahl_am_reiter(schluessel)
     s.gehe_zu = tabs.set_value
+    if fertig is not None:
+        ui.notify(f"{fertig} Werte übernommen, die Belege sind abgelegt.", type="positive")
     ergebnisleiste(s, lambda: tabs.set_value("Übersicht"))
     start = reiter if reiter in [n for n, _, _ in alle] else "Übersicht"
     with ui.tab_panels(tabs, value=start, animated=False, keep_alive=True).classes("w-full"):

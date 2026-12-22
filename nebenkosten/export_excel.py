@@ -79,7 +79,8 @@ def schreibe(j: Jahr, e: Ergebnis, ziel: Path) -> Path:
     b.kopf(["Stromvertrag " + s.versorger, "Wert", "Einheit"])
     for key, name, wert, einheit, fmt in [
         ("ap", "Arbeitspreis netto", s.arbeitspreis_netto, "€/kWh", "0.000000"), ("gp", "Grundpreis netto", s.grundpreis_netto, "€/Jahr", EUR),
-        ("mwst", "Mehrwertsteuer", s.mwst, "", "0%"), ("kwh_ges", "Gesamtverbrauch laut Rechnung", s.gesamt_kwh, "kWh", "#,##0.0")]:
+        ("mwst", "Mehrwertsteuer", s.mwst, "", "0%"), ("kwh_ges", "Gesamtverbrauch laut Rechnung", s.gesamt_kwh, "kWh", "#,##0.0"),
+        ("bonus", "Neukundenbonus brutto", s.bonus, "€", EUR), ("pausch", "Netzentgelt-Pauschale brutto", s.netzpauschale, "€", EUR)]:
         A[key] = b.ref("B", b.zeile([name, wert, einheit], formate=[None, fmt], fuellung=None if s.bestaetigt else OFFEN))
     b.z += 1
     b.kopf(["Zähler", "Stand Anfang", "Stand Ende", "Verbrauch", "Verbrauch Vorjahr", "Anmerkung"])
@@ -141,7 +142,10 @@ def schreibe(j: Jahr, e: Ergebnis, ziel: Path) -> Path:
         rechnung("gp_h", "Grundpreis netto, anteilig", f"=IF({A['kwh_ges']}=0,0,{A['gp']}*{A['kwh']}/{A['kwh_ges']})", EUR, "Grundpreis × Heizungsstrom / Gesamtverbrauch")
     else:
         rechnung("gp_h", "Grundpreis netto", f"={A['gp']}", EUR, "Voller Grundpreis des Vertrags")
-    rechnung("hz_ww", "Kosten Heizung + Warmwasser", f"=({A['ap']}*{A['kwh']}+{A['gp_h']})*(1+{A['mwst']})", EUR, "(Arbeitspreis × kWh + Grundpreis) × (1 + MwSt.)", True)
+    ab, abt = "", ""
+    if r.gutschriften_abziehen:
+        ab, abt = f"-{A['bonus']}*IF({A['kwh_ges']}=0,0,{A['kwh']}/{A['kwh_ges']})-{A['pausch']}", " − Bonus × kWh-Anteil − Netzentgelt-Pauschale"
+    rechnung("hz_ww", "Kosten Heizung + Warmwasser", f"=({A['ap']}*{A['kwh']}+{A['gp_h']})*(1+{A['mwst']}){ab}", EUR, "(Arbeitspreis × kWh + Grundpreis) × (1 + MwSt.)" + abt, True)
     b.z += 1
     waerme = f"({A['v_wmz_eg']}+{A['v_wmz_og']}+{A['v_wmz_boiler']})"
     rechnung("a_b", "Anteil Warmwasser an der Wärme", f"=IF({waerme}=0,0,{A['v_wmz_boiler']}/{waerme})", PROZ, "Boiler / (EG + OG + Boiler)")
@@ -251,6 +255,12 @@ def schreibe(j: Jahr, e: Ergebnis, ziel: Path) -> Path:
     for h in e.hinweise:
         b.zeile([{"fehlt": "Fehlt", "warnung": "Prüfen", "info": "Info"}[h.stufe], h.text], [FETT])
         b.ws.cell(b.z - 1, 2).alignment = Alignment(wrap_text=True, vertical="top")
+
+    if j.belege:
+        b = Blatt(wb, "Belege", [22, 46, 34, 20, 16, 26], "Belege und Rechnungsdaten")
+        b.kopf(["Ordner", "Datei", "Aussteller", "Rechnungsnummer", "Rechnungsdatum", "Zeitraum"])
+        for x in sorted(j.belege, key=lambda x: (x.ordner, x.datei)):
+            b.zeile([x.ordner, x.datei, x.aussteller or None, x.nummer or None, x.rechnungsdatum, x.zeitraum or None], formate=[None] * 4 + [TAG])
 
     # Abrechnung nach vorn
     erste = [w for w in wb.worksheets if w.title.startswith("Abrechnung")]

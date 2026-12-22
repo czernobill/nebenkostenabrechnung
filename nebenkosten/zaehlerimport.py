@@ -47,7 +47,7 @@ def _datum(wert) -> date | None:
     return date(j, mo, min(t, calendar.monthrange(j, mo)[1]))
 
 
-def lies(pfad: Path) -> dict[str, Reihe]:
+def lies(pfad: Path, probleme: dict[str, list[str]] | None = None, ab: date = date.min) -> dict[str, Reihe]:
     wb = load_workbook(pfad, data_only=True)
     reihen: dict[str, Reihe] = {}
     for zid, quellen in BLAETTER.items():
@@ -55,13 +55,18 @@ def lies(pfad: Path) -> dict[str, Reihe]:
         for blatt, sd, sw in quellen:
             if blatt not in wb.sheetnames:
                 continue
-            ws = wb[blatt]
+            ws, vorher = wb[blatt], dict(werte)
             for r in range(2, min(ws.max_row, 2000) + 1):
                 d, w = _datum(ws.cell(r, sd).value), ws.cell(r, sw).value
                 if d and isinstance(w, (int, float)) and not isinstance(w, bool):
+                    if d in vorher and d >= ab and abs(vorher[d] - w) > 0.0005 and probleme is not None:
+                        probleme.setdefault(zid, []).append(f"{datum(d)}: {zahl(vorher[d], 3)} im Blatt „{quellen[0][0]}“, aber {zahl(w, 3)} im Blatt „{blatt}“")
                     werte[d] = float(w)
         if werte:
             reihen[zid] = sorted(werte.items())
+            for (d0, w0), (d1, w1) in zip(reihen[zid], reihen[zid][1:]):
+                if d0 >= ab and w1 < w0 - 0.0005 and probleme is not None:
+                    probleme.setdefault(zid, []).append(f"Der Stand sinkt von {zahl(w0, 3)} am {datum(d0)} auf {zahl(w1, 3)} am {datum(d1)}")
     return reihen
 
 

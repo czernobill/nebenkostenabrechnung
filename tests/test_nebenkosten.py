@@ -430,3 +430,22 @@ def test_speichern_unter_eigenem_namen(tmp_path, j25):
     for falsch in (" . ", "CON"):
         with pytest.raises(ValueError):
             speichername(falsch, [])
+
+
+def test_import_meldet_widersprueche(tmp_path):
+    from datetime import datetime
+    from openpyxl import Workbook
+    from nebenkosten import zaehlerimport as zi
+    wb = Workbook()
+    alt, neu, gut = wb.active, wb.create_sheet("Badewanne_EG"), wb.create_sheet("KW_EG")
+    alt.title = "Wohnungszähler_EG"
+    for zeile in (["x"], ["Datum"], [datetime(2025, 12, 31), 15]):
+        alt.append(zeile)
+    for zeile in (["Datum"], [datetime(2025, 12, 31), 35], [datetime(2026, 3, 31), 17]):
+        neu.append(zeile)
+    for zeile in (["Datum"], [datetime(2025, 12, 31), 1], [datetime(2026, 3, 31), 1]):
+        gut.append(zeile)
+    wb.save(tmp_path / "z.xlsx")
+    p = {}
+    zi.lies(tmp_path / "z.xlsx", p)
+    assert list(p) == ["wanne_eg"] and len(p["wanne_eg"]) == 2

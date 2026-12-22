@@ -351,20 +351,29 @@ class Seite:
             ui.notify("Diese Datei wurde nicht gefunden. Bitte den vollständigen Pfad eintragen.", type="negative")
             return
         try:
-            plan = zaehlerimport.plane(self.j, zaehlerimport.lies(datei))
+            probleme: dict[str, list[str]] = {}
+            reihen = zaehlerimport.lies(datei, probleme, ab=date(self.j.jahr - 2, 12, 31))
+            namen = {z.id: z.name for z in self.j.zaehler}
+            # Widersprüchliche Zähler bleiben außen vor, bis die Datei stimmt
+            plan = zaehlerimport.plane(self.j, {k: r for k, r in reihen.items() if k not in probleme})
         except PermissionError:
             ui.notify("Die Datei ist gesperrt. Bitte in Excel schließen und noch einmal versuchen.", type="negative")
             return
         except Exception as f:  # beschädigte oder fremde Datei
             ui.notify(f"Die Datei lässt sich nicht lesen: {f}", type="negative")
             return
-        if not plan:
+        if not plan and not probleme:
             ui.notify("Alles ist schon auf dem Stand der Datei.")
             return
         spalten = [{"name": n, "label": t, "field": n, "align": "right" if n in ("alt", "neu") else "left"} for n, t in
                    [("zaehler", "Zähler"), ("feld", "Feld"), ("tag", "Stichtag"), ("alt", "Bisher"), ("neu", "Neu"), ("herkunft", "Herkunft")]]
         with ui.dialog(value=True) as d, ui.card().classes("max-w-none"):
             ui.label(f"{len(plan)} Werte aus {datei.name}").classes("text-lg font-medium")
+            for zid, texte in probleme.items():
+                with ui.column().classes("gap-0").style("color:var(--fehlt)"):
+                    ui.label(f"{namen.get(zid, zid)} wird nicht übernommen. Bitte in der Excel-Datei korrigieren und neu einlesen:").classes("font-medium")
+                    for t in texte:
+                        ui.label(t).classes("text-sm")
             ui.table(columns=spalten, rows=zaehlerimport.zeilen(plan), row_key="nr").props("dense flat virtual-scroll").style("max-height:60vh")
 
             def ja():
@@ -373,8 +382,9 @@ class Seite:
                 d.close()
                 gehe_zu_seite(f"/?jahr={self.j.jahr}&reiter=Zähler und Strom")
             with ui.row():
-                ui.button("Übernehmen", on_click=ja)
-                ui.button("Abbrechen", on_click=d.close).props("flat")
+                if plan:
+                    ui.button("Übernehmen", on_click=ja)
+                ui.button("Abbrechen" if plan else "Schließen", on_click=d.close).props("flat")
 
     @ui.refreshable_method
     def mieter(self):
@@ -447,8 +457,16 @@ class Seite:
             self.markiere(karte, f"zwischen:{i}")
 
         def ablesung():
-            ende = min((m.bis for m in j.mieter if m.bis < date(j.jahr, 12, 31)), default=date(j.jahr, 6, 30))
-            j.zwischenablesungen.append(Zwischenablesung(datum=ende))
+            da = {a.datum for a in j.zwischenablesungen}
+            tage = sorted(set(zaehlerimport._grenzen(j)))
+            if not tage:
+                ui.notify(f"{j.jahr} gibt es keinen Ein- oder Auszug. Eine Zwischenablesung ist nicht nötig.")
+                return
+            offen = [t for t in tage if t not in da]
+            if not offen:
+                ui.notify("Für jeden Ein- und Auszug gibt es schon eine Zwischenablesung.")
+                return
+            j.zwischenablesungen.append(Zwischenablesung(datum=offen[0]))
             self.geaendert()
             self.mieter.refresh()
         ui.button("Zwischenablesung hinzufügen", on_click=ablesung).props("outline")

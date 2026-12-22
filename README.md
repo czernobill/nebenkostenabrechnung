@@ -42,7 +42,7 @@ Unter „Zähler und Strom“ liest „Zählerstände einlesen“ eine monatlich
 - Anfangs- und Endstand: Ablesung bis 3 Tage um den Jahreswechsel.
 - Fehlt der Endstand: Prognose aus der letzten Ablesung plus Verbrauch desselben Restzeitraums im Vorjahr. Der Hauszähler folgt den Einzelzählern.
 - Mieterwechsel: Stände zum Auszug und zum Tag vor dem Einzug, notfalls zwischen zwei Ablesungen gerechnet. Von Hand eingetragene Werte bleiben.
-- Badewanne und Waschbecken EG kommen aus `Wohnungszähler_EG`, `Badewanne_EG` und `Waschbecken_EG` zusammen. Ohne Zwischenstand verteilt die Software ihren Verbrauch nach Personentagen.
+- Badewanne und Waschbecken EG kommen aus `Wohnungszähler_EG`, `Badewanne_EG` und `Waschbecken_EG` zusammen. Widersprechen sich Blätter oder sinkt ein Stand, wird der Zähler nicht übernommen und gemeldet. Ohne Zwischenstand verteilt die Software ihren Verbrauch nach Personentagen.
 
 ## Ordner
 
